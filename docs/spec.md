@@ -1,6 +1,6 @@
 # jev-cape specification
 
-Status: approved. Milestones 1 to 7 are done, except that the live test (section 13) has not been run.
+Status: approved. Milestones 1 to 7 are done.
 
 jev-cape is a Python library and command-line tool that uses decision models to judge whether two records describe the same real-world entity. For each pair it returns **accept**, **reject** or **defer**.
 
@@ -234,14 +234,14 @@ jev-cape judge pairs.jsonl --model typesafe/jev-1.13 --accept-at 0.9
 jev-cape judge pairs.jsonl --config jev-cape.toml --backend local
 ```
 
-`-` reads standard input. Options: `--output`, `--config`, `--backend`, `--url`, `--model`, `--api-key-env`, `--requests-per-minute`, `--serialiser`, `--accept-at`, `--reject-at` and `--concurrency`.
+`-` reads standard input. Options: `--output`, `--include-records`, `--config`, `--backend`, `--url`, `--model`, `--api-key-env`, `--requests-per-minute`, `--serialiser`, `--accept-at`, `--reject-at` and `--concurrency`.
 
 An existing `--output` file is replaced, but not if the settings are wrong or it is also the input file.
 
-Each non-blank input line gives one output line, in order: the input object plus a `jev_cape` key, which replaces any existing key of that name.
+Each non-blank input line gives one output line, in order: the input object without `left` and `right`, plus a `jev_cape` key, which replaces any existing key of that name. So an ID or label is kept, but the records, which may be large or personal, aren't copied. `--include-records` keeps them, for example to review deferred pairs. A pair without an ID can be found by its `line` number, as long as the input file hasn't changed.
 
 ```json
-{"left": {}, "right": {}, "judgement": "positive", "jev_cape": {"line": 1, "decision": "accept", "probability": 0.97, "reason": "threshold", "accept_at": 0.95, "reject_at": 0.05, "model": "...", "input_tokens": 190, "output_tokens": 0, "cost": 0.0000038}}
+{"id": 1, "judgement": "positive", "jev_cape": {"line": 1, "decision": "accept", "probability": 0.97, "reason": "threshold", "accept_at": 0.95, "reject_at": 0.05, "model": "...", "input_tokens": 190, "output_tokens": 0, "cost": 0.0000038}}
 ```
 
 A failed line has `{"line": 2, "error": {"type": "...", "message": "..."}}` there instead. If the line wasn't a JSON object, the output holds only `jev_cape`.
@@ -309,6 +309,6 @@ Later, each with its own spec:
 - **nomenklatura adapter**, as an optional extra. It maps accept, reject and defer to `POSITIVE`, `NEGATIVE` and `UNSURE`, and flattens the nested `properties` of its entities. nomenklatura's `ScoringAlgorithm.compare` is synchronous, so the adapter has to bridge that to this async API.
 - **Threshold tuning** on labelled pairs.
 
-## 13. To confirm with the live test
+## 13. Confirmed with a real call
 
-OpenRouter documents `/api/v1/systemone` mainly with Jev. Its reference doesn't say whether every decision model, including the default, is served there. The live test must confirm this. If the default model isn't served, the default URL changes to `/api/v1/decisions`, which uses the same `state` and `questions` format.
+OpenRouter documents `/api/v1/systemone` mainly with Jev, so it wasn't clear that it serves other models. On 2026-12-22 a real run with the defaults was answered by `perplexity/pplx-decider-v1.3-20261112`, so the default URL and model work together.

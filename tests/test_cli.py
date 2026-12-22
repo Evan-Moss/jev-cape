@@ -116,7 +116,8 @@ def run(capfdbinary, *args):
 # Output
 
 
-def test_every_kind_of_line(capfdbinary):
+@pytest.mark.parametrize("include", [False, True])
+def test_every_kind_of_line(capfdbinary, include):
     Path("pairs.jsonl").write_bytes(
         b'{"left": {"n": 1}, "right": {"n": 1}, "judgement": "positive"}\n'
         b"\n"
@@ -125,7 +126,9 @@ def test_every_kind_of_line(capfdbinary):
         b'{"left": {}, "right": {"n": 1}, "id": 7}\n'
         b'{"left": {"n": 3}, "right": {"n": 3}}'
     )
-    status, lines, err = run(capfdbinary, "pairs.jsonl", fake([0.99, 0.01, 0.5]))
+    flags = ["--include-records"] if include else []
+    replies = fake([0.99, 0.01, 0.5])
+    status, lines, err = run(capfdbinary, "pairs.jsonl", replies, *flags)
     assert status == 1
     common = {
         "reason": "threshold",
@@ -136,7 +139,7 @@ def test_every_kind_of_line(capfdbinary):
         "output_tokens": None,
         "cost": None,
     }
-    assert lines == [
+    expected = [
         {
             "left": {"n": 1},
             "right": {"n": 1},
@@ -164,6 +167,11 @@ def test_every_kind_of_line(capfdbinary):
             "jev_cape": {"line": 6, "decision": "defer", "probability": 0.5} | common,
         },
     ]
+    if not include:
+        for line in expected:
+            line.pop("left", None)
+            line.pop("right", None)
+    assert lines == expected
     assert lines[2]["jev_cape"]["line"] == 4
     assert lines[2]["jev_cape"]["error"]["type"] == "InputError"
     assert err == "jev-cape: 1 accept, 1 reject, 1 defer, 2 failed\n"
@@ -191,6 +199,21 @@ def test_success_reports_details_and_cost(capfdbinary, server):
     assert {body["model"] for _, body in server.requests} == {"my-model"}
 
 
+def test_records_are_left_out_unless_asked_for(capfdbinary):
+    Path("p.jsonl").write_text(
+        '{"id": 1, "left": {"n": "PRIVATE"}, "right": {"n": "PRIVATE"}}\n'
+        '{"id": 2, "left": {"n": "PRIVATE"}, "right": "PRIVATE"}\n'
+        '{"id": 3, "left": {"n": "PRIVATE"}}\n'
+        '{"id": 4, "left": {"n": "PRIVATE"'
+    )
+    main(["judge", "p.jsonl", fake(0.99)])
+    out, err = capfdbinary.readouterr()
+    assert b"PRIVATE" not in out + err
+    lines = [json.loads(line) for line in out.splitlines()]
+    assert [line.get("id") for line in lines] == [1, 2, 3, None]
+    assert [line["jev_cape"]["line"] for line in lines] == [1, 2, 3, 4]
+
+
 def test_other_keys_are_never_sent(capfdbinary, server):
     Path("p.jsonl").write_text('{"left":{"n":1},"right":{"n":1},"secret":"PRIVATE"}')
     run(capfdbinary, "p.jsonl", "--url", server.url, "--model", "m")
@@ -204,7 +227,7 @@ def test_non_ascii_is_readable_and_broken_unicode_still_gives_json(capfdbinary):
         '{"left": {"n": 1}, "right": {"n": 1}, "note": "\\ud800"}\n',
         "utf-8",
     )
-    assert main(["judge", "p.jsonl", fake(0.5)]) == 0
+    assert main(["judge", "p.jsonl", fake(0.5), "--include-records"]) == 0
     first, second = capfdbinary.readouterr().out.splitlines()
     assert "東京" in first.decode()
     assert json.loads(second)["note"] == "\ud800"

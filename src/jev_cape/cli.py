@@ -47,7 +47,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             _open_input(args.input) as source,
             _open_output(args.output, source) as output,
         ):
-            asyncio.run(_run(judge, source, output, concurrency, summary))
+            asyncio.run(
+                _run(judge, source, output, concurrency, args.include_records, summary)
+            )
     except ConfigError as error:
         _say(f"error: {error}")
         return BAD_USAGE
@@ -95,13 +97,14 @@ async def _run(
     source: Iterable[bytes],
     output: BinaryIO,
     concurrency: int,
+    include_records: bool,
     summary: Summary,
 ) -> None:
     async with judge:
         batch = judge.judge_many(_pairs(source), concurrency=concurrency)
         async with aclosing(batch):
             async for judged in batch:
-                output.write(_output_line(judged))
+                output.write(_output_line(judged, include_records))
                 # Results cost money, so don't leave them in memory.
                 output.flush()
                 summary.add(judged.result)
@@ -115,7 +118,7 @@ def _pairs(source: Iterable[bytes]) -> Iterator[Pair]:
         yield Pair(pair and pair.left, pair and pair.right, id=line)
 
 
-def _output_line(judged: Judged) -> bytes:
+def _output_line(judged: Judged, include_records: bool) -> bytes:
     line: PairLine = judged.pair.id
     details: dict[str, Any] = {"line": line.number}
     if judged.result is not None:
@@ -135,7 +138,11 @@ def _output_line(judged: Judged) -> bytes:
         error: JevCapeError | None = line.error or judged.error
         message = line.error.message if line.error else str(error)
         details["error"] = {"type": type(error).__name__, "message": message}
-    data = {**(line.data or {}), RESULT_KEY: details}
+    data = dict(line.data or {})
+    if not include_records:
+        data.pop("left", None)
+        data.pop("right", None)
+    data[RESULT_KEY] = details
     try:
         return json.dumps(data, ensure_ascii=False).encode() + b"\n"
     except UnicodeEncodeError:
@@ -186,7 +193,8 @@ def _parser() -> argparse.ArgumentParser:
         help="judge the pairs in a JSONL file",
         description=(
             "Judge each pair in a JSONL file and write the results as JSONL. Each line "
-            'must look like {"left": {...}, "right": {...}}.'
+            'must look like {"id": 1, "left": {...}, "right": {...}}. The id is '
+            "optional. It and any other keys are copied to the output, but not sent."
         ),
         epilog=(
             "Exit status: 0 if every pair was judged, 1 if some failed, 2 for bad "
@@ -197,6 +205,11 @@ def _parser() -> argparse.ArgumentParser:
     add = judge.add_argument
     add("input", help="JSONL file of pairs, or - for standard input")
     add("--output", default="-", metavar="FILE", help="write here (default: stdout)")
+    add(
+        "--include-records",
+        action="store_true",
+        help="repeat the left and right records in the output",
+    )
     add("--config", metavar="FILE", help="TOML settings; use only files you trust")
     add("--backend", metavar="NAME", help="a backend named in the config file")
     add("--url", help=f"System One endpoint (default: {DEFAULT_URL})")
