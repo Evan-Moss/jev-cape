@@ -15,8 +15,6 @@ jev-cape follows [Entity Matching using Decision Models](https://arxiv.org/abs/2
 - **Thresholds of 0.95 and 0.05.** This is the rule the authors fixed in advance for passing uncertain pairs to a stronger model. Doing that raised mean F1 by 2.7–4.8 points with a single frontier model. jev-cape only marks the pairs as deferred; what happens to them next is up to you.
 - **The `Record A:` / `Record B:` text and the question.** Both are the paper's defaults. No other format it tried raised the four strongest models' mean F1 by more than 0.4 points, and other prompts gained little.
 
-The paper has limits that matter here. It covers products, publications and books, not people, companies or addresses. It also didn't test the default model, Decider v1.3, only the version before. Check the results on pairs you already know the answers to before relying on them.
-
 The authors' [code and results](https://github.com/wbsg-uni-mannheim/decision-models-4-entity-matching) are public. This project is independent of them.
 
 ## Command line
