@@ -19,6 +19,8 @@ jev-cape is a Python library that uses decision models to judge whether two reco
 - Lint: `uv run ruff check`
 - Format: `uv run ruff format` (add `--check` to only check)
 
+`.github/workflows/tests.yml` runs the tests, lint and format checks on Python 3.11 and 3.14 for each push to `main` and each pull request.
+
 `.python-version` selects Python 3.11, the oldest supported version. uv downloads it if needed.
 
 ## Dev container
@@ -26,4 +28,4 @@ jev-cape is a Python library that uses decision models to judge whether two reco
 - `.devcontainer/devcontainer.json` uses the prebuilt image `mcr.microsoft.com/devcontainers/base:resolute` (Ubuntu), with Node.js, the Claude Code CLI and uv installed as dev container features. There is no Dockerfile and no `postCreateCommand`.
 - Changes to `devcontainer.json` take effect only after the container is rebuilt. Tools installed by hand inside the running container are lost on rebuild, so add lasting ones as features or through `postCreateCommand`.
 - `.devcontainer/devcontainer-lock.json` pins each feature to a version and digest. Keep it in step with the features listed in `devcontainer.json`.
-- `.github/dependabot.yml` checks weekly for updates to dev container features and Python packages.
+- `.github/dependabot.yml` checks weekly for updates to dev container features, Python packages and GitHub Actions.
