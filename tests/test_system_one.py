@@ -555,7 +555,7 @@ def test_real_http_request_to_a_local_server():
             return await judge.judge({"name": "Köln"}, {"name": "東京"})
 
     with HTTPServer(("127.0.0.1", 0), Handler) as server:
-        thread = threading.Thread(target=server.serve_forever)
+        thread = threading.Thread(target=server.serve_forever, args=(0.01,))
         thread.start()
         try:
             url = f"http://127.0.0.1:{server.server_port}/v1/systemone"

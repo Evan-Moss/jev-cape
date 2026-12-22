@@ -1,6 +1,6 @@
 # jev-cape specification
 
-Status: approved. Milestones 1 to 6 are done, except that the live test (section 13) has not been run.
+Status: approved. Milestones 1 to 7 are done, except that the live test (section 13) has not been run.
 
 jev-cape is a Python library and command-line tool that uses decision models to judge whether two records describe the same real-world entity. For each pair it returns **accept**, **reject** or **defer**.
 
@@ -234,7 +234,9 @@ jev-cape judge pairs.jsonl --model typesafe/jev-1.13 --accept-at 0.9
 jev-cape judge pairs.jsonl --config jev-cape.toml --backend local
 ```
 
-`-` reads standard input. Options: `--output`, `--config`, `--backend`, `--url`, `--model`, `--api-key-env`, `--serialiser`, `--accept-at`, `--reject-at` and `--concurrency`.
+`-` reads standard input. Options: `--output`, `--config`, `--backend`, `--url`, `--model`, `--api-key-env`, `--requests-per-minute`, `--serialiser`, `--accept-at`, `--reject-at` and `--concurrency`.
+
+An existing `--output` file is replaced, but not if the settings are wrong or it is also the input file.
 
 Each non-blank input line gives one output line, in order: the input object plus a `jev_cape` key, which replaces any existing key of that name.
 
@@ -244,12 +246,14 @@ Each non-blank input line gives one output line, in order: the input object plus
 
 A failed line has `{"line": 2, "error": {"type": "...", "message": "..."}}` there instead. If the line wasn't a JSON object, the output holds only `jev_cape`.
 
-A summary of decisions, errors and reported cost goes to standard error. Exit codes: 0 when every line was judged, 1 when some failed, 2 for bad usage or configuration, 3 when a fatal error stopped the run. After a fatal error, lines not yet judged have no output.
+A summary of decisions, errors and reported cost goes to standard error. Exit codes: 0 when every line was judged, 1 when some failed, 2 for bad usage or configuration, 3 when a fatal error stopped the run. Being unable to read or write a file during the run also counts as a fatal error. Ctrl-C gives 130. After any of these, lines not yet judged have no output, but each result is written as soon as it is ready, so earlier ones are kept.
 
 ### Configuration file
 
 ```toml
 backend = "local"
+serialiser = "record_lines"
+concurrency = 8
 
 [thresholds]
 accept_at = 0.95
@@ -270,7 +274,10 @@ options = { path = "/models/matcher" }
 ```
 
 - Flags override the file, and the file overrides the defaults.
-- `class` imports that class and calls it with `options` as keyword arguments.
+- Without `backend` or `--backend`, the default server is used.
+- `--url` ignores any backend in the file, so that a key named there can't reach another server. It can't be combined with `--backend`.
+- A `[backends.NAME]` table takes the `SystemOneBackend` settings in section 7, apart from `transport`, or `class` and `options`.
+- `class` imports that class and calls it with `options` as keyword arguments. Its package must be installed or on `PYTHONPATH`. Flags that describe a server can't be used with it.
 - The file names the variable that holds a key, never the key. Unknown settings are errors.
 - The file is read only when `--config` names it. It can run code and choose where records and keys are sent, so use only files you trust.
 

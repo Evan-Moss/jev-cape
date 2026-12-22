@@ -4,9 +4,27 @@ Jev **Ca**ndidate **P**air **E**valuation
 
 A Python library that uses decision models to judge whether two records describe the same entity. For each pair it returns accept, reject or defer.
 
-It is in early development. It can judge pairs from Python, but the command line is still to come. The connection to OpenRouter has only been tested against mocked servers so far. See [the specification](docs/spec.md) for the design and milestones.
+It is in early development. The connection to OpenRouter has only been tested against mocked servers so far. See [the specification](docs/spec.md) for the design and milestones.
 
-## Use
+## Command line
+
+Put one pair on each line of a JSONL file. Any other keys, such as an ID, are copied to the output but never sent:
+
+```json
+{"id": 1, "left": {"name": "Acme Ltd"}, "right": {"name": "ACME Limited"}}
+```
+
+Set `OPENROUTER_API_KEY`, then:
+
+```bash
+jev-cape judge pairs.jsonl --requests-per-minute 20 > results.jsonl
+```
+
+Each output line is the input line plus a `jev_cape` key with the decision or an error. OpenRouter allows 20 requests a minute to free models such as the default. From a copy of this repository, use `uv run jev-cape`.
+
+Run `jev-cape judge --help` for all options. Settings can also go in a TOML file, described in [the specification](docs/spec.md#configuration-file).
+
+## Python
 
 Set `OPENROUTER_API_KEY`, then:
 

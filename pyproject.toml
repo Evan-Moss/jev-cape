@@ -10,6 +10,9 @@ dependencies = [
     "httpx>=0.29.0",
 ]
 
+[project.scripts]
+jev-cape = "jev_cape.cli:main"
+
 [dependency-groups]
 dev = ["pytest", "ruff"]
 
