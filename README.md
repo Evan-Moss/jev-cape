@@ -35,6 +35,22 @@ Each output line has your ID and other keys, plus a `jev_cape` key with the deci
 
 Run `jev-cape judge --help` for all options. Settings can also go in a TOML file, described in [the specification](docs/spec.md#configuration-file).
 
+## Check it on your own data
+
+Before relying on the decisions, try pairs you already know the answers to, both matches and non-matches. Add the answer to each line as `judgement`, which is never sent:
+
+```json
+{"id": 1, "judgement": "positive", "left": {"name": "Acme Ltd"}, "right": {"name": "ACME Limited"}}
+{"id": 2, "judgement": "negative", "left": {"name": "Acme Ltd"}, "right": {"name": "Acme Foods Ltd"}}
+```
+
+```bash
+jev-cape judge labelled.jsonl > results.jsonl
+jev-cape evaluate results.jsonl
+```
+
+This reports false merges, missed matches and how many pairs were deferred, and lists the mistakes. It makes no requests, so you can try other thresholds for free with `--accept-at` and `--reject-at`. Or let it suggest one: `--max-error 0.01` looks for the lowest accept threshold that keeps false merges to 1% of accepted pairs. Showing that takes about 600 accepted pairs.
+
 ## Python
 
 Set `OPENROUTER_API_KEY`, then:

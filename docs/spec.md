@@ -1,6 +1,6 @@
 # jev-cape specification
 
-Status: approved. Milestones 1 to 7 are done. Milestone 8 (section 14) is a draft for review.
+Status: approved. Milestones 1 to 8 are done.
 
 jev-cape is a Python library and command-line tool that uses decision models to judge whether two records describe the same real-world entity. For each pair it returns **accept**, **reject** or **defer**.
 
@@ -338,6 +338,7 @@ The input is the output of `judge`. Each line's `judgement` key holds the known 
 - Refusals always count as deferred.
 - A line that isn't from `judge` is an error that gives its line number.
 - Results from more than one model are an error, because thresholds only hold for the model they were measured with.
+- If every known answer is a match, false merges can't be measured. The report says so, and `--max-error` is an error.
 
 ### Report
 

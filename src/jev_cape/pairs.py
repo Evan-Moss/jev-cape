@@ -51,12 +51,9 @@ def read_pairs(lines: Iterable[str | bytes]) -> Iterator[PairLine]:
     for number, line in enumerate(lines, start=1):
         data = None
         try:
-            text = _decode(line)
-            if number == 1:
-                text = text.removeprefix("\ufeff")
-            if not text.strip():
+            data = parse_object_line(line, number)
+            if data is None:
                 continue
-            data = _parse_object(text)
             for side in ("left", "right"):
                 if side not in data:
                     raise InputError(f"'{side}' is missing")
@@ -66,6 +63,17 @@ def read_pairs(lines: Iterable[str | bytes]) -> Iterator[PairLine]:
             yield PairLine(number, data, error=InputError(error.message, line=number))
         else:
             yield PairLine(number, data, pair=pair)
+
+
+def parse_object_line(line: str | bytes, number: int) -> dict[str, Any] | None:
+    """Parse one JSONL line, or return None if it is blank. Raises `InputError`."""
+    try:
+        text = _decode(line)
+        if number == 1:
+            text = text.removeprefix("\ufeff")
+        return _parse_object(text) if text.strip() else None
+    except InputError as error:
+        raise InputError(error.message, line=number) from None
 
 
 def _check_record(side: str, record: object) -> None:

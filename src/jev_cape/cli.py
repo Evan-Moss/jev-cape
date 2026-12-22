@@ -21,9 +21,11 @@ from jev_cape.config import (
     build,
     load_file,
 )
-from jev_cape.errors import FatalBackendError, JevCapeError
+from jev_cape.errors import FatalBackendError, InputError, JevCapeError
+from jev_cape.evaluation import Results, evaluate, read_results, suggest
 from jev_cape.judge import Decision, Judge, Judged, Result, Thresholds
 from jev_cape.pairs import Pair, PairLine, read_pairs
+from jev_cape.report import as_json, as_text
 from jev_cape.system_one import DEFAULT_API_KEY_ENV, DEFAULT_MODEL, DEFAULT_URL
 
 OK = 0
@@ -37,6 +39,10 @@ RESULT_KEY = "jev_cape"
 
 def main(argv: Sequence[str] | None = None) -> int:
     args = _parser().parse_args(argv)
+    return args.run(args)
+
+
+def _judge(args: argparse.Namespace) -> int:
     flags = Flags(**{f.name: getattr(args, f.name) for f in fields(Flags)})
     summary = Summary()
     try:
@@ -66,6 +72,55 @@ def main(argv: Sequence[str] | None = None) -> int:
         status = SOME_FAILED if summary.errors else OK
     _say(str(summary))
     return status
+
+
+def _evaluate(args: argparse.Namespace) -> int:
+    try:
+        with _open_input(args.input) as source:
+            results = read_results(source)
+        if not results.labelled:
+            raise ConfigError(
+                "no pairs with an answer: 'judgement' must be positive or negative"
+            )
+        if len(results.models) > 1:
+            names = ", ".join(sorted(results.models))
+            raise ConfigError(f"results from more than one model: {names}")
+        thresholds = _evaluation_thresholds(args, results)
+        suggestion = None
+        if args.max_error is not None:
+            if all(pair.is_match for pair in results.labelled):
+                raise ConfigError("--max-error needs some known non-matches")
+            suggestion = suggest(results.labelled, thresholds, args.max_error)
+    except (InputError, ConfigError, ValueError) as error:
+        _say(f"error: {error}")
+        return BAD_USAGE
+    except OSError as error:
+        _say(f"error: can't read {args.input}: {error.strerror}")
+        return BAD_USAGE
+    evaluation = evaluate(results.labelled, thresholds)
+    write = as_json if args.json else as_text
+    try:
+        with _keep_open(sys.stdout.fileno(), "wb") as output:
+            text = write(results, evaluation, suggestion)
+            # An ID can hold broken Unicode, which plain UTF-8 can't.
+            output.write(text.encode("utf-8", "backslashreplace"))
+    except BrokenPipeError:
+        pass  # The reader has seen enough, for example `| head`.
+    return OK
+
+
+def _evaluation_thresholds(args: argparse.Namespace, results: Results) -> Thresholds:
+    accept_at, reject_at = args.accept_at, args.reject_at
+    if accept_at is None or reject_at is None:
+        if len(results.thresholds) > 1:
+            raise ConfigError(
+                "the results used different thresholds, so give both --accept-at and "
+                "--reject-at"
+            )
+        (used,) = results.thresholds
+        accept_at = used.accept_at if accept_at is None else accept_at
+        reject_at = used.reject_at if reject_at is None else reject_at
+    return Thresholds(accept_at, reject_at)
 
 
 class Summary:
@@ -188,6 +243,12 @@ def _parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--version", action="version", version=__version__)
     commands = parser.add_subparsers(required=True, metavar="command")
+    _add_judge(commands)
+    _add_evaluate(commands)
+    return parser
+
+
+def _add_judge(commands: "argparse._SubParsersAction[Any]") -> None:
     judge = commands.add_parser(
         "judge",
         help="judge the pairs in a JSONL file",
@@ -201,6 +262,7 @@ def _parser() -> argparse.ArgumentParser:
             "settings, 3 if the run was stopped by an error."
         ),
     )
+    judge.set_defaults(run=_judge)
     defaults = Thresholds()
     add = judge.add_argument
     add("input", help="JSONL file of pairs, or - for standard input")
@@ -242,4 +304,34 @@ def _parser() -> argparse.ArgumentParser:
         metavar="N",
         help=f"requests to run at once (default: {DEFAULT_CONCURRENCY})",
     )
-    return parser
+
+
+def _add_evaluate(commands: "argparse._SubParsersAction[Any]") -> None:
+    evaluate = commands.add_parser(
+        "evaluate",
+        help="compare results with known answers",
+        description=(
+            "Compare the output of 'jev-cape judge' with known answers, held in each "
+            "line's 'judgement' key as positive or negative. This makes no requests."
+        ),
+    )
+    evaluate.set_defaults(run=_evaluate)
+    add = evaluate.add_argument
+    add("input", help="output of 'jev-cape judge', or - for standard input")
+    for flag in ("--accept-at", "--reject-at"):
+        add(
+            flag,
+            type=float,
+            metavar="P",
+            help="try this threshold (default: the one in the results)",
+        )
+    add(
+        "--max-error",
+        type=float,
+        metavar="RATE",
+        help=(
+            "suggest an accept threshold that keeps false merges to this share of "
+            "accepted pairs, such as 0.01"
+        ),
+    )
+    add("--json", action="store_true", help="write JSON, with every mistake listed")
