@@ -32,6 +32,11 @@ def test_attribute_order_nulls_and_nesting_are_kept():
     assert result.pair.right == {"a": "é"}
 
 
+def test_numbers_keep_their_type_and_value():
+    result = read_one('{"left": {"a": 1.5, "b": -2e3, "c": 7}, "right": {"a": 0}}')
+    assert repr(result.pair.left) == "{'a': 1.5, 'b': -2000.0, 'c': 7}"
+
+
 def test_line_numbers_count_blank_lines_and_errors_do_not_stop_reading():
     results = list(read_pairs(["\n", GOOD, "  \r\n", "{oops", "", GOOD]))
     assert [r.number for r in results] == [2, 4, 6]

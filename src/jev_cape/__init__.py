@@ -2,6 +2,7 @@
 
 from importlib.metadata import version
 
+from jev_cape.backends import DEFAULT_QUESTION, Answer, Backend, Question
 from jev_cape.errors import (
     BackendError,
     FatalBackendError,
@@ -9,18 +10,28 @@ from jev_cape.errors import (
     JevCapeError,
     ResponseError,
 )
+from jev_cape.judge import Decision, Judge, Reason, Result, Thresholds
 from jev_cape.pairs import Pair, PairLine, read_pairs
 from jev_cape.serialisers import Serialiser, json_object, record_lines
 
 __all__ = [
+    "DEFAULT_QUESTION",
+    "Answer",
+    "Backend",
     "BackendError",
+    "Decision",
     "FatalBackendError",
     "InputError",
     "JevCapeError",
+    "Judge",
     "Pair",
     "PairLine",
+    "Question",
+    "Reason",
     "ResponseError",
+    "Result",
     "Serialiser",
+    "Thresholds",
     "json_object",
     "read_pairs",
     "record_lines",
