@@ -77,7 +77,7 @@ class Judged:
 class Judge:
     """Judges whether pairs of records are the same entity.
 
-    Without a backend, it uses OpenRouter with the default model. Use it with
+    Without a backend, it uses `SystemOneBackend` with its defaults. Use it with
     `async with`, which closes the backend at the end.
     """
 
@@ -89,7 +89,7 @@ class Judge:
         question: Question = DEFAULT_QUESTION,
         thresholds: Thresholds | None = None,
     ) -> None:
-        self.backend = SystemOneBackend.openrouter() if backend is None else backend
+        self.backend = SystemOneBackend() if backend is None else backend
         self.serialiser = serialiser
         self.question = question
         self.thresholds = Thresholds() if thresholds is None else thresholds

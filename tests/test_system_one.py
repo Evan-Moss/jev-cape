@@ -32,7 +32,7 @@ KEY = "sk-very-secret"
 
 @pytest.fixture(autouse=True)
 def waits(monkeypatch):
-    """Record waits between attempts instead of sleeping, and control the keys."""
+    """Record waits between attempts instead of sleeping, and set the default key."""
     recorded = []
 
     async def sleep(seconds):
@@ -40,7 +40,6 @@ def waits(monkeypatch):
 
     monkeypatch.setattr(system_one, "_sleep", sleep)
     monkeypatch.setenv("OPENROUTER_API_KEY", KEY)
-    monkeypatch.setenv("TYPESAFE_API_KEY", "ts-key")
     return recorded
 
 
@@ -80,7 +79,7 @@ def test_request_matches_the_spec():
     server = Server(ok())
 
     async def run():
-        backend = SystemOneBackend.openrouter(transport=server.transport)
+        backend = SystemOneBackend(transport=server.transport)
         async with Judge(backend) as judge:
             return await judge.judge({"name": "Acme Ltd"}, {"name": "ACME Limited"})
 
@@ -93,43 +92,48 @@ def test_request_matches_the_spec():
     assert request.headers["Content-Type"] == "application/json"
 
 
-def test_typesafe_preset():
-    server = Server(ok())
-    backend = SystemOneBackend.typesafe("jev-1.14.0", transport=server.transport)
-    asyncio.run(backend.ask("x", DEFAULT_QUESTION))
-    (request,) = server.requests
-    assert str(request.url) == "https://api.typesafe.ai/v1/systemone"
-    assert request.headers["Authorization"] == "Bearer ts-key"
-    assert json.loads(request.content)["model"] == "jev-1.14.0"
-
-
-def test_typesafe_has_no_default_model():
-    with pytest.raises(TypeError, match="model"):
-        SystemOneBackend.typesafe()
-
-
-@pytest.mark.parametrize("preset", ["openrouter", "typesafe"])
-def test_presets_can_be_overridden(preset, monkeypatch):
-    monkeypatch.setenv("OTHER_KEY", "other")
-    server = Server(ok())
-    backend = getattr(SystemOneBackend, preset)(
-        "my-model", url=URL, api_key_env="OTHER_KEY", transport=server.transport
-    )
-    asyncio.run(backend.ask("x", DEFAULT_QUESTION))
-    (request,) = server.requests
-    assert str(request.url) == URL
-    assert request.headers["Authorization"] == "Bearer other"
-    assert json.loads(request.content)["model"] == "my-model"
-
-
-def test_judge_uses_openrouter_by_default():
+def test_defaults_are_used_by_judge():
     backend = Judge().backend
     assert isinstance(backend, SystemOneBackend)
     assert backend.url == "https://openrouter.ai/api/v1/systemone"
     assert backend.model == "perplexity/pplx-decider-v1.3:free"
 
 
-def test_no_key_is_sent_unless_configured():
+def test_model_and_key_can_be_changed_for_the_default_url(monkeypatch):
+    monkeypatch.setenv("OTHER_KEY", "other")
+    server = Server(ok())
+    backend = SystemOneBackend(
+        model="my-model", api_key_env="OTHER_KEY", transport=server.transport
+    )
+    asyncio.run(backend.ask("x", DEFAULT_QUESTION))
+    (request,) = server.requests
+    assert str(request.url) == "https://openrouter.ai/api/v1/systemone"
+    assert request.headers["Authorization"] == "Bearer other"
+    assert json.loads(request.content)["model"] == "my-model"
+
+
+@pytest.mark.parametrize(
+    "url", ["https://api.typesafe.ai/v1/systemone", "http://10.0.0.5:8000/any/path"]
+)
+def test_any_server_can_be_used(url, monkeypatch):
+    monkeypatch.setenv("OTHER_KEY", "other")
+    server = Server(ok())
+    backend = SystemOneBackend(
+        url, "my-model", api_key_env="OTHER_KEY", transport=server.transport
+    )
+    asyncio.run(backend.ask("x", DEFAULT_QUESTION))
+    (request,) = server.requests
+    assert str(request.url) == url
+    assert request.headers["Authorization"] == "Bearer other"
+    assert json.loads(request.content)["model"] == "my-model"
+
+
+def test_another_url_needs_its_own_model():
+    with pytest.raises(ValueError, match="model is required"):
+        SystemOneBackend(URL)
+
+
+def test_the_default_key_is_never_sent_to_another_server():
     server = Server(ok())
     ask(server)
     assert "Authorization" not in server.requests[0].headers
@@ -207,9 +211,10 @@ def test_invalid_settings(settings):
         SystemOneBackend(URL, "m", **settings)
 
 
-def test_model_must_not_be_empty():
-    with pytest.raises(ValueError, match="model"):
-        SystemOneBackend(URL, "")
+@pytest.mark.parametrize("settings", [{"url": URL}, {}])
+def test_model_must_not_be_empty(settings):
+    with pytest.raises(ValueError, match="model must not be empty"):
+        SystemOneBackend(model="", **settings)
 
 
 @pytest.mark.parametrize("value", [None, "", "  \n"])
@@ -219,14 +224,14 @@ def test_missing_key_is_reported_by_variable_name(monkeypatch, value):
     else:
         monkeypatch.setenv("OPENROUTER_API_KEY", value)
     with pytest.raises(FatalBackendError, match="OPENROUTER_API_KEY is not set"):
-        SystemOneBackend.openrouter()
+        SystemOneBackend()
 
 
 @pytest.mark.parametrize("value", ["secret\nX-Evil: 1", "secret-é"])
 def test_malformed_key_is_rejected_without_showing_it(monkeypatch, value):
     monkeypatch.setenv("OPENROUTER_API_KEY", value)
     with pytest.raises(FatalBackendError, match="OPENROUTER_API_KEY") as caught:
-        SystemOneBackend.openrouter()
+        SystemOneBackend()
     assert "secret" not in str(caught.value)
 
 
@@ -439,7 +444,7 @@ def test_unusable_retry_after_falls_back_to_backoff(header, waits):
 )
 def test_errors_never_show_the_key_or_the_records(reply):
     server = Server(reply)
-    backend = SystemOneBackend.openrouter(transport=server.transport, max_attempts=1)
+    backend = SystemOneBackend(transport=server.transport, max_attempts=1)
     with pytest.raises((BackendError, ResponseError)) as caught:
         asyncio.run(backend.ask("PRIVATE", DEFAULT_QUESTION))
     shown = "".join(traceback.format_exception(caught.value)) + repr(vars(caught.value))

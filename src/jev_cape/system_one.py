@@ -9,16 +9,17 @@ import time
 from collections.abc import Mapping
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
-from typing import Any, Self
+from typing import Any
 
 import httpx
 
 from jev_cape.backends import Answer, Question
 from jev_cape.errors import BackendError, FatalBackendError, ResponseError
 
-OPENROUTER_URL = "https://openrouter.ai/api/v1/systemone"
-OPENROUTER_MODEL = "perplexity/pplx-decider-v1.3:free"
-TYPESAFE_URL = "https://api.typesafe.ai/v1/systemone"
+# These belong together: the key and model are only right for this server.
+DEFAULT_URL = "https://openrouter.ai/api/v1/systemone"
+DEFAULT_MODEL = "perplexity/pplx-decider-v1.3:free"
+DEFAULT_API_KEY_ENV = "OPENROUTER_API_KEY"
 
 _QUESTION_NAME = "match"
 _MAX_WAIT = 60.0
@@ -37,18 +38,24 @@ _now = time.monotonic
 
 
 class SystemOneBackend:
-    """Asks a System One server over HTTP.
+    """Asks any System One server over HTTP.
 
-    `api_key_env` names the environment variable that holds the API key, which is read
-    once, here. Leave it as None for servers that need no key. `timeout` is in seconds
-    and applies to each attempt. `requests_per_minute` spaces requests evenly, counting
-    retries. `transport` replaces the network layer, for tests.
+    `url` is the full endpoint address. `api_key_env` names the environment variable
+    that holds the API key, which is read once, here.
+
+    The default model and key variable apply only to the default URL. For any other,
+    give a model, and give `api_key_env` if the server needs a key. That way a key is
+    never sent to a server it wasn't meant for.
+
+    `timeout` is in seconds and applies to each attempt. `requests_per_minute`
+    spaces requests evenly, counting retries. `transport` replaces the network layer,
+    for tests.
     """
 
     def __init__(
         self,
-        url: str,
-        model: str,
+        url: str = DEFAULT_URL,
+        model: str | None = None,
         *,
         api_key_env: str | None = None,
         headers: Mapping[str, str] | None = None,
@@ -59,6 +66,11 @@ class SystemOneBackend:
         transport: httpx.AsyncBaseTransport | None = None,
     ) -> None:
         _check_url(url)
+        if url == DEFAULT_URL:
+            model = DEFAULT_MODEL if model is None else model
+            api_key_env = DEFAULT_API_KEY_ENV if api_key_env is None else api_key_env
+        elif model is None:
+            raise ValueError("model is required when url is not the default")
         if not model:
             raise ValueError("model must not be empty")
         if not (timeout > 0 and math.isfinite(timeout)):
@@ -93,30 +105,6 @@ class SystemOneBackend:
             follow_redirects=False,
             transport=transport,
         )
-
-    @classmethod
-    def openrouter(
-        cls,
-        model: str = OPENROUTER_MODEL,
-        *,
-        url: str = OPENROUTER_URL,
-        api_key_env: str | None = "OPENROUTER_API_KEY",
-        **settings: Any,
-    ) -> Self:
-        """Use OpenRouter. The default model is free, with a daily request limit."""
-        return cls(url, model, api_key_env=api_key_env, **settings)
-
-    @classmethod
-    def typesafe(
-        cls,
-        model: str,
-        *,
-        url: str = TYPESAFE_URL,
-        api_key_env: str | None = "TYPESAFE_API_KEY",
-        **settings: Any,
-    ) -> Self:
-        """Use TypeSafe directly. Prefer an exact model version to an alias."""
-        return cls(url, model, api_key_env=api_key_env, **settings)
 
     async def ask(self, state: str, question: Question) -> Answer:
         body = json.dumps(self._request(state, question), allow_nan=False).encode()

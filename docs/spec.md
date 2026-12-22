@@ -12,7 +12,7 @@ In version 1:
 
 - Judge single pairs and batches through an async API, and JSONL files through a CLI.
 - Swappable serialisers and backends.
-- OpenRouter by default, with TypeSafe, local servers and custom backends available through configuration.
+- Any System One server, hosted or local, chosen by URL and model, with OpenRouter as the default. Custom backends for other formats.
 
 Not in version 1:
 
@@ -159,9 +159,9 @@ One HTTP backend covers every server that speaks the System One format.
 
 | Setting | Default | Notes |
 | - | - | - |
-| `url` | preset | Full endpoint URL |
-| `model` | preset | Sent as given |
-| `api_key_env` | preset | Variable holding the key, sent as a bearer token; `None` sends no key |
+| `url` | `https://openrouter.ai/api/v1/systemone` | Full endpoint URL |
+| `model` | `perplexity/pplx-decider-v1.3:free` | Sent as given |
+| `api_key_env` | `OPENROUTER_API_KEY` | Variable holding the key, sent as a bearer token |
 | `headers` | none | Extra headers |
 | `extra_body` | none | Extra top-level fields, such as OpenRouter's `provider` routing; can't replace `model`, `state` or `questions` |
 | `timeout` | 60 s | Per attempt |
@@ -169,18 +169,14 @@ One HTTP backend covers every server that speaks the System One format.
 | `requests_per_minute` | none | Spaces requests evenly, counting retries; set 20 for OpenRouter's free models |
 | `transport` | none | Replaces the `httpx` network layer, for tests |
 
-Presets fill in the first three settings, and any of them can be overridden:
-
-| Preset | URL | Key variable | Model |
-| - | - | - | - |
-| `openrouter` (default) | `https://openrouter.ai/api/v1/systemone` | `OPENROUTER_API_KEY` | `perplexity/pplx-decider-v1.3:free` |
-| `typesafe` | `https://api.typesafe.ai/v1/systemone` | `TYPESAFE_API_KEY` | none; you must choose one |
+There is nothing specific to a provider in this class: a provider is just a URL, a model and usually a key. The default model and key variable apply only to the default URL. For any other URL, `model` is required and no key is sent unless `api_key_env` names one, so a key can't reach a server it wasn't meant for.
 
 The default model is free, but OpenRouter limits how many free requests an account can make per minute and per day. The paper didn't test it. It tested the version before, `perplexity/pplx-decider-v1.2`, which had the highest mean F1 (88.13) and lowest cost of its decision models. Choose that one, which is paid, to match the paper or to judge large files.
 
-TypeSafe has no default because its `jev-latest` alias can change model, and so change what the thresholds mean.
+Known hosted endpoints, for reference:
 
-A local server needs a `url` and `model`, and usually no key.
+- OpenRouter: `https://openrouter.ai/api/v1/systemone`
+- TypeSafe: `https://api.typesafe.ai/v1/systemone`. Prefer an exact version to its `jev-latest` alias, which can change model and so change what the thresholds mean.
 
 The key is read when the backend is created. If its variable is missing or empty, that raises `FatalBackendError`. Redirects are not followed, so records only go to the configured URL.
 
@@ -198,7 +194,7 @@ Ships in `jev_cape.testing`. It returns scripted answers or errors and records t
 from jev_cape import Judge, SystemOneBackend, Thresholds
 
 async with Judge(
-    backend=SystemOneBackend.openrouter(model="typesafe/jev-1.13"),
+    backend=SystemOneBackend(model="typesafe/jev-1.13"),
     thresholds=Thresholds(accept_at=0.95, reject_at=0.05),
 ) as judge:
     result = await judge.judge({"name": "Acme Ltd"}, {"name": "ACME Limited"})
@@ -264,8 +260,9 @@ url = "http://localhost:8000/v1/systemone"
 model = "kev-4b"
 
 [backends.jev]
-preset = "typesafe"
+url = "https://api.typesafe.ai/v1/systemone"
 model = "jev-1.14.0"
+api_key_env = "TYPESAFE_API_KEY"
 
 [backends.mine]
 class = "my_package.backends:MyBackend"
@@ -293,7 +290,7 @@ Each milestone ends with `uv run pytest`, `uv run ruff check` and `uv run ruff f
    *Tests:* the exact Figure 2 text, order, nulls, nested values, non-ASCII text and line breaks in names and values.
 4. **Offline judging.** Question, thresholds, `Result`, `Judge.judge` and `FakeBackend`.
    *Tests:* values at and on either side of both thresholds, equal thresholds, invalid thresholds, refusals and custom serialisers.
-5. **HTTP backend.** `SystemOneBackend` and both presets.
+5. **HTTP backend.** `SystemOneBackend`.
    *Tests, with mocked HTTP:* the exact section 5 request, every row of the failure table, `Retry-After`, no-key servers, and secrets kept out of errors. One live OpenRouter test runs only when asked for, since it needs a key and costs money.
 6. **Batches.** `judge_many`.
    *Tests:* order, IDs, the concurrency limit, bounded read-ahead, requests per minute, one failure among successes, fatal errors and cancellation.
@@ -307,4 +304,4 @@ Later, each with its own spec:
 
 ## 13. To confirm with the live test
 
-OpenRouter documents `/api/v1/systemone` mainly with Jev. Its reference doesn't say whether every decision model, including the default, is served there. The live test must confirm this. If the default model isn't served, the preset's URL changes to `/api/v1/decisions`, which uses the same `state` and `questions` format.
+OpenRouter documents `/api/v1/systemone` mainly with Jev. Its reference doesn't say whether every decision model, including the default, is served there. The live test must confirm this. If the default model isn't served, the default URL changes to `/api/v1/decisions`, which uses the same `state` and `questions` format.

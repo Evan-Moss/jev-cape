@@ -25,7 +25,7 @@ async def main():
 asyncio.run(main())
 ```
 
-This sends both records to OpenRouter and its model provider. The default model is `perplexity/pplx-decider-v1.3:free`, which is free but has a daily request limit. To choose another, use `Judge(SystemOneBackend.openrouter(model="..."))`.
+This sends both records to OpenRouter and its model provider. The default model is `perplexity/pplx-decider-v1.3:free`, which is free but has a daily request limit. To choose another, use `Judge(SystemOneBackend(model="..."))`.
 
 To judge many pairs, pass any iterable of `Pair`, such as rows from a database query. Pairs are read a few at a time, and results come back in the same order. Inside an async function:
 
@@ -35,7 +35,7 @@ from jev_cape import Judge, Pair, SystemOneBackend
 pairs = [Pair({"name": "Acme Ltd"}, {"name": "ACME Limited"}, id=1)]
 
 # OpenRouter allows 20 requests a minute to free models.
-backend = SystemOneBackend.openrouter(requests_per_minute=20)
+backend = SystemOneBackend(requests_per_minute=20)
 async with Judge(backend) as judge:
     async for item in judge.judge_many(pairs, concurrency=8):
         if item.error:
@@ -46,12 +46,22 @@ async with Judge(backend) as judge:
 
 The ID is yours to choose and is never sent. A pair that fails doesn't stop the others, but a problem that affects them all, such as a bad API key, raises an error.
 
-To use a server of your own instead, pass a backend:
+To use any other server that accepts the System One format, give its address and model. If it needs a key, name the environment variable that holds it:
 
 ```python
 from jev_cape import SystemOneBackend
 
+# A server of your own
 Judge(SystemOneBackend("http://localhost:8000/v1/systemone", "my-model"))
+
+# TypeSafe
+Judge(
+    SystemOneBackend(
+        "https://api.typesafe.ai/v1/systemone",
+        "jev-1.14.0",
+        api_key_env="TYPESAFE_API_KEY",
+    )
+)
 ```
 
 ## Development
