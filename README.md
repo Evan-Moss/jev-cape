@@ -6,6 +6,19 @@ A Python library that uses decision models to judge whether two records describe
 
 It is in early development. It has only had a brief trial against a real model so far. See [the specification](docs/spec.md) for the design and milestones.
 
+## Why it works this way
+
+jev-cape follows [Entity Matching using Decision Models](https://arxiv.org/abs/2610.34626) by Aaron Steiner, Ralph Peeters and Christian Bizer (University of Mannheim, 2026). They tested six decision models on 30,225 record pairs from eight benchmarks. Their findings are behind the main design choices:
+
+- **Decision models instead of chat models.** The best one, Perplexity Decider v1.2, had a mean F1 score of 88.1 with no training data. That is 2.7 points below the average of three frontier chat models, at less than 1% of their cost.
+- **Defer as well as accept and reject.** The model returns a probability, and the uncertain pairs held 84–99% of the models' mistakes. The four strongest models were sure of 77–89% of pairs and wrong on at most 0.52% of those.
+- **Thresholds of 0.95 and 0.05.** This is the rule the authors fixed in advance for passing uncertain pairs to a stronger model. Doing that raised mean F1 by 2.7–4.8 points with a single frontier model. jev-cape only marks the pairs as deferred; what happens to them next is up to you.
+- **The `Record A:` / `Record B:` text and the question.** Both are the paper's defaults. No other format it tried raised the four strongest models' mean F1 by more than 0.4 points, and other prompts gained little.
+
+The paper has limits that matter here. It covers products, publications and books, not people, companies or addresses. It also didn't test the default model, Decider v1.3, only the version before. Check the results on pairs you already know the answers to before relying on them.
+
+The authors' [code and results](https://github.com/wbsg-uni-mannheim/decision-models-4-entity-matching) are public. This project is independent of them.
+
 ## Command line
 
 Put one pair on each line of a JSONL file. Any other keys, such as an ID, are copied to the output but never sent:
