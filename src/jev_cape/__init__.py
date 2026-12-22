@@ -8,6 +8,7 @@ from jev_cape.errors import (
     FatalBackendError,
     InputError,
     JevCapeError,
+    RateLimitError,
     ResponseError,
 )
 from jev_cape.judge import Decision, Judge, Judged, Reason, Result, Thresholds
@@ -29,6 +30,7 @@ __all__ = [
     "Pair",
     "PairLine",
     "Question",
+    "RateLimitError",
     "Reason",
     "ResponseError",
     "Result",

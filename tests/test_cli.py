@@ -60,12 +60,17 @@ def server():
             state.requests.append((self.headers["Authorization"], body))
             if state.hang:
                 state.release.wait(10)
+            status = state.status
+            if state.limit is not None and len(state.requests) > state.limit:
+                status = 429
             answer = {"type": "noul", "noul": state.probability}
             usage = {"input_tokens": 100, "output_tokens": 0, "cost": 0.25}
             data = {"model": "m-1", "answers": {"match": answer}, "usage": usage}
             reply = json.dumps(data).encode()
             try:
-                self.send_response(state.status)
+                self.send_response(status)
+                if status == 429:
+                    self.send_header("X-RateLimit-Reset", "4102444800000")
                 self.send_header("Content-Length", str(len(reply)))
                 self.end_headers()
                 self.wfile.write(reply)
@@ -77,6 +82,7 @@ def server():
 
     with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as state:
         state.requests, state.status, state.probability = [], 200, 0.99
+        state.limit = None  # Requests answered before every other gets a 429.
         state.hang, state.release = False, threading.Event()
         state.url = f"http://127.0.0.1:{state.server_port}/v1/systemone"
         thread = threading.Thread(target=state.serve_forever, args=(0.01,))
@@ -310,6 +316,42 @@ def test_failed_requests_are_reported_per_line(capfdbinary, server):
         "error": {"type": "BackendError", "message": "the server returned HTTP 400"},
     }
     assert "2 failed" in err
+
+
+def test_rate_limit_stops_the_run_and_resume_finishes_it(capfdbinary, server):
+    args = [write_pairs(100), "--url", server.url, "--model", "m", "--output=o.jsonl"]
+    server.limit = 30
+    code, _, err = run(capfdbinary, *args)
+    assert code == 3
+    assert "stopped: rate limit reached: 10 pairs in a row were refused" in err
+    assert "resets at 2100-01-01 00:00:00 UTC" in err
+    assert "30 accept" in err
+    assert "run the same command again with --resume added to judge the rest" in err
+    # Those in progress when it stopped, but not the rest of the file.
+    assert len(server.requests) < 60
+    code, _, err = run(capfdbinary, *args, "--resume")
+    assert code == 3
+    assert "run the same command again to judge the rest" in err
+    server.limit = None
+    server.requests.clear()
+    code, _, err = run(capfdbinary, *args, "--resume")
+    assert code == 0
+    assert len(server.requests) == 70
+    lines = [json.loads(line) for line in Path("o.jsonl").read_text().splitlines()]
+    assert [line["jev_cape"]["line"] for line in lines] == list(range(1, 101))
+    assert all(line["jev_cape"]["decision"] == "accept" for line in lines)
+
+
+def test_rate_limit_advice_for_standard_output(capfdbinary, server):
+    Path("c.toml").write_text(
+        f'backend = "x"\n[backends.x]\nurl = "{server.url}"\nmodel = "m"\n'
+        "max_rate_limited = 3\n"
+    )
+    server.limit = 0
+    code, _, err = run(capfdbinary, write_pairs(50), "--config=c.toml")
+    assert code == 3
+    assert "3 pairs in a row" in err
+    assert "use --output FILE --resume instead of standard output" in err
 
 
 def test_write_errors_stop_the_run(capfdbinary):

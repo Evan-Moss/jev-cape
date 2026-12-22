@@ -21,7 +21,12 @@ from jev_cape.config import (
     build,
     load_file,
 )
-from jev_cape.errors import FatalBackendError, InputError, JevCapeError
+from jev_cape.errors import (
+    FatalBackendError,
+    InputError,
+    JevCapeError,
+    RateLimitError,
+)
 from jev_cape.evaluation import Results, evaluate, read_results, suggest
 from jev_cape.judge import Decision, Judge, Judged, Result, Thresholds
 from jev_cape.pairs import Pair, PairLine, read_pairs
@@ -45,6 +50,7 @@ def _judge(args: argparse.Namespace) -> int:
     flags = Flags(**{f.name: getattr(args, f.name) for f in fields(Flags)})
     summary = Summary()
     done = None
+    advice = None
     try:
         if args.resume and args.output == "-":
             raise ConfigError("--resume needs --output, the file to add to")
@@ -83,10 +89,27 @@ def _judge(args: argparse.Namespace) -> int:
     except (FatalBackendError, OSError) as error:
         _say(f"stopped: {error}")
         status = STOPPED
+        if isinstance(error, RateLimitError):
+            advice = _how_to_continue(args)
     else:
         status = SOME_FAILED if summary.errors else OK
     _say(str(summary))
+    if advice:
+        _say(advice)
     return status
+
+
+def _how_to_continue(args: argparse.Namespace) -> str:
+    if args.output == "-":
+        return (
+            "results so far were written. To be able to continue a stopped run, use "
+            "--output FILE --resume instead of standard output"
+        )
+    again = "" if args.resume else " with --resume added"
+    return (
+        f"results so far are in {args.output}. Once the limit resets, run the same "
+        f"command again{again} to judge the rest"
+    )
 
 
 def _prepare(

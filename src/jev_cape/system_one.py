@@ -14,7 +14,12 @@ from typing import Any
 import httpx
 
 from jev_cape.backends import Answer, Question
-from jev_cape.errors import BackendError, FatalBackendError, ResponseError
+from jev_cape.errors import (
+    BackendError,
+    FatalBackendError,
+    RateLimitError,
+    ResponseError,
+)
 
 # These belong together: the key and model are only right for this server.
 DEFAULT_URL = "https://openrouter.ai/api/v1/systemone"
@@ -48,8 +53,9 @@ class SystemOneBackend:
     never sent to a server it wasn't meant for.
 
     `timeout` is in seconds and applies to each attempt. `requests_per_minute`
-    spaces requests evenly, counting retries. `transport` replaces the network layer,
-    for tests.
+    spaces requests evenly, counting retries. After `max_rate_limited` pairs in a row
+    fail with HTTP 429, `RateLimitError` is raised. `transport` replaces the network
+    layer, for tests.
     """
 
     def __init__(
@@ -63,6 +69,7 @@ class SystemOneBackend:
         timeout: float = 60.0,
         max_attempts: int = 3,
         requests_per_minute: float | None = None,
+        max_rate_limited: int = 10,
         transport: httpx.AsyncBaseTransport | None = None,
     ) -> None:
         _check_url(url)
@@ -81,6 +88,8 @@ class SystemOneBackend:
             requests_per_minute > 0 and math.isfinite(requests_per_minute)
         ):
             raise ValueError("requests_per_minute must be a positive number")
+        if max_rate_limited < 1:
+            raise ValueError("max_rate_limited must be at least 1")
         extra_body = dict(extra_body or {})
         if clash := _OWN_FIELDS & extra_body.keys():
             raise ValueError(f"extra_body can't set {', '.join(sorted(clash))}")
@@ -89,6 +98,8 @@ class SystemOneBackend:
         self.model = model
         self.timeout = timeout
         self.max_attempts = max_attempts
+        self.max_rate_limited = max_rate_limited
+        self._rate_limited = 0  # Pairs in a row that failed with 429.
         self._extra_body = extra_body
         self._interval = 60 / requests_per_minute if requests_per_minute else 0.0
         self._next_start = -math.inf
@@ -109,7 +120,7 @@ class SystemOneBackend:
     async def ask(self, state: str, question: Question) -> Answer:
         body = json.dumps(self._request(state, question), allow_nan=False).encode()
         for attempt in range(1, self.max_attempts + 1):
-            retry_after = None
+            retry_after = reset = status = None
             await self._wait_for_turn()
             # Messages leave out the server's own text, which could quote the records.
             try:
@@ -121,6 +132,8 @@ class SystemOneBackend:
                 failure = f"the request failed ({type(error).__name__})"
             else:
                 status = response.status_code
+                if status != 429:
+                    self._rate_limited = 0
                 if status == 200:
                     return _read_answer(response)
                 failure = f"the server returned HTTP {status}"
@@ -129,9 +142,22 @@ class SystemOneBackend:
                 if status not in (408, 429) and status < 500:
                     raise BackendError(failure)
                 retry_after = response.headers.get("Retry-After")
+                if status == 429:
+                    reset = _parse_reset(response.headers.get("X-RateLimit-Reset"))
+            if retry_after is None and reset is not None:
+                seconds = (reset - datetime.now(UTC)).total_seconds()
+                if seconds > _MAX_WAIT:
+                    break  # Such as a daily limit. Trying again soon can't work.
+                if seconds > 0:
+                    # The jitter stops many requests returning at the same moment.
+                    retry_after = str(seconds + random.uniform(0, 1))
             if attempt < self.max_attempts:
                 await _sleep(_wait_time(attempt, retry_after))
-        raise BackendError(f"{failure} (attempts: {self.max_attempts})")
+        if status == 429:
+            self._rate_limited += 1
+            if self._rate_limited >= self.max_rate_limited:
+                raise RateLimitError(_rate_limit_message(self._rate_limited, reset))
+        raise BackendError(f"{failure} (attempts: {attempt})")
 
     async def aclose(self) -> None:
         await self._client.aclose()
@@ -227,6 +253,29 @@ def _wait_time(attempt: int, retry_after: str | None) -> float:
     if asked is not None:
         return min(asked, _MAX_WAIT)
     return min(2.0 ** (attempt - 1), _MAX_WAIT) * random.uniform(0.5, 1)
+
+
+def _parse_reset(value: str | None) -> datetime | None:
+    """Read OpenRouter's X-RateLimit-Reset header, in milliseconds since 1970.
+
+    Other servers may use seconds, or a wait. Those give a date long past, which is
+    ignored.
+    """
+    try:
+        reset = datetime.fromtimestamp(int(value or "") / 1000, UTC)
+    except (ValueError, OverflowError, OSError):
+        return None
+    return reset if reset > datetime.now(UTC) else None
+
+
+def _rate_limit_message(pairs: int, reset: datetime | None) -> str:
+    message = f"rate limit reached: {pairs} pairs in a row were refused (HTTP 429). "
+    if reset is not None:
+        return message + f"The server says it resets at {reset:%Y-%m-%d %H:%M:%S} UTC"
+    return message + (
+        "The server didn't say when it resets. If it is a limit per minute, set "
+        "requests per minute; if it is a daily limit, try again tomorrow"
+    )
 
 
 def _parse_retry_after(value: str | None) -> float | None:

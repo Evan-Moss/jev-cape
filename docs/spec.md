@@ -167,6 +167,7 @@ One HTTP backend covers every server that speaks the System One format.
 | `timeout` | 60 s | Per attempt |
 | `max_attempts` | 3 | Includes the first attempt |
 | `requests_per_minute` | none | Spaces requests evenly, counting retries; set 20 for OpenRouter's free models |
+| `max_rate_limited` | 10 | Pairs in a row that may fail with 429 before `RateLimitError` |
 | `transport` | none | Replaces the `httpx` network layer, for tests |
 
 There is nothing specific to a provider in this class: a provider is just a URL, a model and usually a key. The default model and key variable apply only to the default URL. For any other URL, `model` is required and no key is sent unless `api_key_env` names one, so a key can't reach a server it wasn't meant for.
@@ -220,8 +221,11 @@ A failure is never turned into accept or reject.
 | Timeout, connection failure, 408, 429 or 5xx | Retried, then `BackendError` |
 | 400, 413, 422 or any other status | `BackendError`, no retry |
 | 401, 402, 403 or 404 | `FatalBackendError`, no retry |
+| 429 for `max_rate_limited` pairs in a row | `RateLimitError`, a `FatalBackendError` |
 
 - Retries wait with exponential backoff and jitter, or for the server's `Retry-After` time, up to 60 seconds.
+- A 429 without `Retry-After` may have OpenRouter's `X-RateLimit-Reset`, the time the limit lifts in milliseconds since 1970. If that is within 60 seconds, the retry waits for it. If it is later, as with a daily limit, the pair fails without a retry.
+- `RateLimitError` says how many pairs were refused and when the limit resets, if the server gave a time. Any other HTTP response starts the count again. The default of 10 is above the default concurrency of 8, so one burst of requests can't reach it.
 - A retry after a timeout may be billed twice, because the first request may have completed.
 - In a batch, an ordinary error affects only its own pair. A fatal error, such as a bad key or no credit, would fail every pair, so it stops the batch: no new requests start, results for earlier pairs are still yielded, and then the error is raised. An error from the source of pairs, or a bug in a custom serialiser or backend, does the same.
 - Error messages never contain the API key or record contents. They leave out the server's own message, which could quote the records.
@@ -246,7 +250,7 @@ Each non-blank input line gives one output line, in order: the input object with
 
 A failed line has `{"line": 2, "error": {"type": "...", "message": "..."}}` there instead. If the line wasn't a JSON object, the output holds only `jev_cape`.
 
-A summary of decisions, errors and reported cost goes to standard error. Exit codes: 0 when every line was judged, 1 when some failed, 2 for bad usage or configuration, 3 when a fatal error stopped the run. Being unable to read or write a file during the run also counts as a fatal error. Ctrl-C gives 130. After any of these, lines not yet judged have no output, but each result is written as soon as it is ready, so earlier ones are kept.
+A summary of decisions, errors and reported cost goes to standard error. Exit codes: 0 when every line was judged, 1 when some failed, 2 for bad usage or configuration, 3 when a fatal error stopped the run. Being unable to read or write a file during the run also counts as a fatal error. Ctrl-C gives 130. When a rate limit stops the run, it also says how to continue with `--resume`. After any of these, lines not yet judged have no output, but each result is written as soon as it is ready, so earlier ones are kept.
 
 ### Configuration file
 
@@ -406,7 +410,7 @@ jev-cape judge pairs.jsonl --output results.jsonl --resume
 If the output file doesn't exist, this is a normal run, so the same command can be repeated until every pair is judged.
 
 - **Kept:** every line with a decision, including refusals. Those pairs are not sent again.
-- **Judged again:** pairs with no line, and pairs whose line is an error. This matters for daily limits: OpenRouter answers 429 once the limit is reached, which gives failed lines and doesn't stop the run.
+- **Judged again:** pairs with no line, and pairs whose line is an error. This matters for daily limits: OpenRouter answers 429 once the limit is reached, which gives some failed lines before the run stops (section 9).
 - **Cut short:** if the last line is incomplete, because the run was killed while writing it, that pair is judged again.
 
 The finished file is the same as one from an uninterrupted run: one line for each input line, in input order. New results are added at the end as they arrive, and the file is sorted when the run ends. If the process is killed outright, retried lines can be out of order until the next `--resume`, but no result is lost.

@@ -34,6 +34,7 @@ _SERVER_KEYS = {
     "timeout": _NUMBER,
     "max_attempts": int,
     "requests_per_minute": _NUMBER,
+    "max_rate_limited": int,
 }
 _CLASS_KEYS = {"class": str, "options": dict}
 _TYPE_NAMES = {str: "text", int: "a whole number", dict: "a table", _NUMBER: "a number"}

@@ -19,6 +19,7 @@ from jev_cape import (
     FatalBackendError,
     Judge,
     Question,
+    RateLimitError,
     Reason,
     ResponseError,
     SystemOneBackend,
@@ -200,6 +201,7 @@ def test_invalid_urls(url):
         {"timeout": float("nan")},
         {"timeout": float("inf")},
         {"max_attempts": 0},
+        {"max_rate_limited": 0},
         {"requests_per_minute": 0},
         {"requests_per_minute": -1},
         {"requests_per_minute": float("nan")},
@@ -328,6 +330,90 @@ def test_retryable_status_gives_up(status, waits):
         ask(server)
     assert not isinstance(caught.value, FatalBackendError)
     assert (len(server.requests), len(waits)) == (3, 2)
+
+
+def limited(seconds=None, **headers):
+    """A 429, with the time that the limit resets if `seconds` is given."""
+    if seconds is not None:
+        reset = datetime.now(UTC) + timedelta(seconds=seconds)
+        headers["X-RateLimit-Reset"] = str(int(reset.timestamp() * 1000))
+    return httpx.Response(429, headers=headers)
+
+
+def ask_each(server, count, **settings):
+    """Ask `count` times with one backend, and return the errors, or None for each."""
+
+    async def run():
+        backend = SystemOneBackend(URL, "m", transport=server.transport, **settings)
+        errors = []
+        for _ in range(count):
+            try:
+                await backend.ask("PRIVATE", DEFAULT_QUESTION)
+                errors.append(None)
+            except BackendError as error:
+                errors.append(error)
+        return errors
+
+    return asyncio.run(run())
+
+
+def test_reset_soon_is_waited_for(waits):
+    assert ask(Server(limited(20), ok(0.3))).probability == 0.3
+    assert 19 < waits[0] <= 21
+
+
+def test_retry_after_comes_before_reset(waits):
+    ask(Server(limited(5000, **{"Retry-After": "7"}), ok()))
+    assert waits == [7]
+
+
+def test_reset_far_away_is_not_retried(waits):
+    server = Server(limited(5000))
+    with pytest.raises(BackendError, match=r"HTTP 429 \(attempts: 1\)") as caught:
+        ask(server)
+    assert not isinstance(caught.value, FatalBackendError)
+    assert waits == []
+
+
+@pytest.mark.parametrize("value", ["", "soon", "30", "1700000000", "-1", "9" * 40])
+def test_unusable_reset_falls_back_to_backoff(value, waits):
+    ask(Server(httpx.Response(429, headers={"X-RateLimit-Reset": value}), ok()))
+    assert 0.5 <= waits[0] <= 1
+
+
+def test_ten_rate_limited_pairs_in_a_row_are_fatal():
+    errors = ask_each(Server(*[limited(5000)] * 10), 10)
+    assert [type(error) for error in errors] == [BackendError] * 9 + [RateLimitError]
+    assert isinstance(errors[-1], FatalBackendError)
+    reset = datetime.now(UTC) + timedelta(seconds=5000)
+    message = str(errors[-1])
+    assert "10 pairs in a row were refused (HTTP 429)" in message
+    assert re.search(rf"resets at {reset:%Y-%m-%d} \d\d:\d\d:\d\d UTC$", message)
+
+
+def test_rate_limit_without_a_reset_time_explains_both_kinds():
+    errors = ask_each(Server(*[limited()] * 6), 2, max_rate_limited=2)
+    assert isinstance(errors[1], RateLimitError)
+    assert "didn't say when" in str(errors[1])
+    assert "per minute" in str(errors[1]) and "daily" in str(errors[1])
+
+
+@pytest.mark.parametrize("between", [ok(), httpx.Response(400)])
+def test_another_response_starts_the_count_again(between):
+    replies = [limited(5000), between, limited(5000), limited(5000)]
+    errors = ask_each(Server(*replies), 4, max_rate_limited=2)
+    fatal = [isinstance(error, RateLimitError) for error in errors]
+    assert fatal == [False, False, False, True]
+
+
+def test_retries_of_one_pair_count_once():
+    errors = ask_each(Server(*[limited()] * 3), 1, max_rate_limited=2)
+    assert type(errors[0]) is BackendError
+
+
+def test_other_failures_never_count_as_rate_limits():
+    errors = ask_each(Server(*[httpx.Response(503)] * 9), 3, max_rate_limited=1)
+    assert [type(error) for error in errors] == [BackendError] * 3
 
 
 @pytest.mark.parametrize("status", [201, 204, 302, 307, 400, 409, 413, 422])

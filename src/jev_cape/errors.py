@@ -24,3 +24,7 @@ class BackendError(JevCapeError):
 
 class FatalBackendError(BackendError):
     """A request failed in a way that would affect every pair, such as a bad key."""
+
+
+class RateLimitError(FatalBackendError):
+    """Many pairs in a row were refused with HTTP 429, so the limit isn't lifting."""

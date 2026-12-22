@@ -39,6 +39,8 @@ If a run is interrupted, or some pairs fail because you reached a daily limit, u
 jev-cape judge pairs.jsonl --output results.jsonl --resume
 ```
 
+If 10 pairs in a row are refused because of a rate limit, the run stops and tells you when the limit resets, if the server says.
+
 Without `--resume`, an existing output file is replaced.
 
 Run `jev-cape judge --help` for all options. Settings can also go in a TOML file, described in [the specification](docs/spec.md#configuration-file).
