@@ -1,0 +1,23 @@
+[project]
+name = "jev-cape"
+version = "0.1.0"
+description = "Judge whether two records are the same entity, using decision models."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.11"
+dependencies = []
+
+[dependency-groups]
+dev = ["pytest", "ruff"]
+
+[build-system]
+requires = ["uv_build>=0.14.0,<0.15"]
+build-backend = "uv_build"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "--strict-config --strict-markers"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]
