@@ -15,7 +15,7 @@ jev-cape is a Python library that uses decision models to judge whether two reco
 - Install: `uv sync`
 - All tests: `uv run pytest`
 - One test: `uv run pytest tests/test_package.py::test_version_matches_package_metadata`
-- Live test: `uv run pytest -m live`. It needs `OPENROUTER_API_KEY` and costs money, so run it only when the user asks.
+- Live test: `uv run pytest -m live`. It needs `OPENROUTER_API_KEY` and uses the account's request limit, so run it only when the user asks.
 - Lint: `uv run ruff check`
 - Format: `uv run ruff format` (add `--check` to only check)
 

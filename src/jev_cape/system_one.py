@@ -16,7 +16,7 @@ from jev_cape.backends import Answer, Question
 from jev_cape.errors import BackendError, FatalBackendError, ResponseError
 
 OPENROUTER_URL = "https://openrouter.ai/api/v1/systemone"
-OPENROUTER_MODEL = "perplexity/pplx-decider-v1.2"
+OPENROUTER_MODEL = "perplexity/pplx-decider-v1.3:free"
 TYPESAFE_URL = "https://api.typesafe.ai/v1/systemone"
 
 _QUESTION_NAME = "match"
@@ -92,7 +92,7 @@ class SystemOneBackend:
         api_key_env: str | None = "OPENROUTER_API_KEY",
         **settings: Any,
     ) -> Self:
-        """Use OpenRouter. The default model did best in the paper."""
+        """Use OpenRouter. The default model is free, with a daily request limit."""
         return cls(url, model, api_key_env=api_key_env, **settings)
 
     @classmethod

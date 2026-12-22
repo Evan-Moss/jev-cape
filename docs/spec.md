@@ -89,7 +89,7 @@ The question defaults to the paper's prompt and can be replaced. With the defaul
 <!-- check:request -->
 ```json
 {
-  "model": "perplexity/pplx-decider-v1.2",
+  "model": "perplexity/pplx-decider-v1.3:free",
   "state": "Record A:\nname: \"Acme Ltd\"\n\nRecord B:\nname: \"ACME Limited\"",
   "questions": {
     "match": {
@@ -170,10 +170,12 @@ Presets fill in the first three settings, and any of them can be overridden:
 
 | Preset | URL | Key variable | Model |
 | - | - | - | - |
-| `openrouter` (default) | `https://openrouter.ai/api/v1/systemone` | `OPENROUTER_API_KEY` | `perplexity/pplx-decider-v1.2` |
+| `openrouter` (default) | `https://openrouter.ai/api/v1/systemone` | `OPENROUTER_API_KEY` | `perplexity/pplx-decider-v1.3:free` |
 | `typesafe` | `https://api.typesafe.ai/v1/systemone` | `TYPESAFE_API_KEY` | none; you must choose one |
 
-The default model had the highest mean F1 (88.13) and lowest cost of the paper's decision models. TypeSafe has no default because its `jev-latest` alias can change model, and so change what the thresholds mean.
+The default model is free, but OpenRouter limits how many free requests an account can make per minute and per day. The paper didn't test it. It tested the version before, `perplexity/pplx-decider-v1.2`, which had the highest mean F1 (88.13) and lowest cost of its decision models. Choose that one, which is paid, to match the paper or to judge large files.
+
+TypeSafe has no default because its `jev-latest` alias can change model, and so change what the thresholds mean.
 
 A local server needs a `url` and `model`, and usually no key.
 

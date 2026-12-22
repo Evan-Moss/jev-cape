@@ -1,6 +1,6 @@
 """Calls OpenRouter for real. Run with `uv run pytest -m live`.
 
-Needs OPENROUTER_API_KEY and costs a tiny amount.
+Needs OPENROUTER_API_KEY and uses a few requests of the free daily limit.
 """
 
 import asyncio

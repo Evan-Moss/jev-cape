@@ -126,7 +126,7 @@ def test_judge_uses_openrouter_by_default():
     backend = Judge().backend
     assert isinstance(backend, SystemOneBackend)
     assert backend.url == "https://openrouter.ai/api/v1/systemone"
-    assert backend.model == "perplexity/pplx-decider-v1.2"
+    assert backend.model == "perplexity/pplx-decider-v1.3:free"
 
 
 def test_no_key_is_sent_unless_configured():
