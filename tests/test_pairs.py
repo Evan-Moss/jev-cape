@@ -99,7 +99,15 @@ def test_reading_is_lazy():
 @pytest.mark.parametrize(
     "record", [{}, "x", None, {1: "a"}, {"a": float("nan")}, {"a": {1, 2}}]
 )
-def test_pair_rejects_unusable_records(record):
-    with pytest.raises(InputError) as caught:
-        Pair({"a": 1}, record)
-    assert caught.value.line is None
+def test_validate_rejects_unusable_records(record):
+    for pair in (Pair({"a": 1}, record), Pair(record, {"a": 1})):
+        with pytest.raises(InputError) as caught:
+            pair.validate()
+        assert caught.value.line is None
+
+
+def test_valid_pair_with_an_id():
+    pair = Pair({"a": 1}, {"a": 2}, id=("table", 7))
+    pair.validate()
+    assert pair.id == ("table", 7)
+    assert Pair({"a": 1}, {"a": 2}).id is None

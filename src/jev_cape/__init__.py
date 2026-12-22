@@ -10,7 +10,7 @@ from jev_cape.errors import (
     JevCapeError,
     ResponseError,
 )
-from jev_cape.judge import Decision, Judge, Reason, Result, Thresholds
+from jev_cape.judge import Decision, Judge, Judged, Reason, Result, Thresholds
 from jev_cape.pairs import Pair, PairLine, read_pairs
 from jev_cape.serialisers import Serialiser, json_object, record_lines
 from jev_cape.system_one import SystemOneBackend
@@ -25,6 +25,7 @@ __all__ = [
     "InputError",
     "JevCapeError",
     "Judge",
+    "Judged",
     "Pair",
     "PairLine",
     "Question",

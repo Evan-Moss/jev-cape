@@ -196,6 +196,10 @@ def test_invalid_urls(url):
         {"timeout": float("nan")},
         {"timeout": float("inf")},
         {"max_attempts": 0},
+        {"requests_per_minute": 0},
+        {"requests_per_minute": -1},
+        {"requests_per_minute": float("nan")},
+        {"requests_per_minute": float("inf")},
     ],
 )
 def test_invalid_settings(settings):
@@ -441,6 +445,76 @@ def test_errors_never_show_the_key_or_the_records(reply):
     shown = "".join(traceback.format_exception(caught.value)) + repr(vars(caught.value))
     assert "PRIVATE" not in shown.replace('ask("PRIVATE"', "")
     assert KEY not in shown + repr(backend)
+
+
+# Requests per minute
+
+
+@pytest.fixture
+def clock(monkeypatch):
+    """A clock that moves only when something waits. Returns request start times."""
+    now = [100.0]
+
+    async def sleep(seconds):
+        # Real sleepers overlap, so wake at a fixed time instead of adding up.
+        wake = now[0] + seconds
+        await asyncio.sleep(0)
+        now[0] = max(now[0], wake)
+
+    monkeypatch.setattr(system_one, "_sleep", sleep)
+    monkeypatch.setattr(system_one, "_now", lambda: now[0])
+    return now
+
+
+def timed_backend(clock, replies, **settings):
+    started = []
+
+    def handle(request):
+        started.append(clock[0] - 100)
+        return replies.pop(0)
+
+    transport = httpx.MockTransport(handle)
+    return SystemOneBackend(URL, "m", transport=transport, **settings), started
+
+
+def test_requests_per_minute_spaces_concurrent_requests(clock):
+    backend, started = timed_backend(clock, [ok()] * 5, requests_per_minute=20)
+
+    async def run():
+        await asyncio.gather(*[backend.ask("x", DEFAULT_QUESTION) for _ in range(5)])
+
+    asyncio.run(run())
+    assert sorted(started) == [0, 3, 6, 9, 12]
+
+
+def test_requests_per_minute_does_not_wait_when_already_slow(clock):
+    backend, started = timed_backend(clock, [ok()] * 3, requests_per_minute=20)
+
+    async def run():
+        for _ in range(3):
+            await backend.ask("x", DEFAULT_QUESTION)
+            clock[0] += 10
+
+    asyncio.run(run())
+    assert started == [0, 10, 20]
+
+
+def test_requests_per_minute_counts_retries(clock):
+    busy = httpx.Response(429, headers={"Retry-After": "0"})
+    backend, started = timed_backend(clock, [busy, busy, ok()], requests_per_minute=6)
+    asyncio.run(backend.ask("x", DEFAULT_QUESTION))
+    assert started == [0, 10, 20]
+
+
+def test_requests_are_not_spaced_by_default(waits):
+    server = Server(*[ok()] * 5)
+    backend = SystemOneBackend(URL, "m", transport=server.transport)
+
+    async def run():
+        await asyncio.gather(*[backend.ask("x", DEFAULT_QUESTION) for _ in range(5)])
+
+    asyncio.run(run())
+    assert waits == []
 
 
 # Lifecycle, and one real request to a server on this machine

@@ -5,6 +5,7 @@ import json
 import math
 import os
 import random
+import time
 from collections.abc import Mapping
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
@@ -30,7 +31,9 @@ _FATAL_HINTS = {
     404: "check the URL and model",
 }
 
-_sleep = asyncio.sleep  # Replaced in tests.
+# Replaced in tests.
+_sleep = asyncio.sleep
+_now = time.monotonic
 
 
 class SystemOneBackend:
@@ -38,7 +41,8 @@ class SystemOneBackend:
 
     `api_key_env` names the environment variable that holds the API key, which is read
     once, here. Leave it as None for servers that need no key. `timeout` is in seconds
-    and applies to each attempt. `transport` replaces the network layer, for tests.
+    and applies to each attempt. `requests_per_minute` spaces requests evenly, counting
+    retries. `transport` replaces the network layer, for tests.
     """
 
     def __init__(
@@ -51,6 +55,7 @@ class SystemOneBackend:
         extra_body: Mapping[str, Any] | None = None,
         timeout: float = 60.0,
         max_attempts: int = 3,
+        requests_per_minute: float | None = None,
         transport: httpx.AsyncBaseTransport | None = None,
     ) -> None:
         _check_url(url)
@@ -60,6 +65,10 @@ class SystemOneBackend:
             raise ValueError("timeout must be a positive number of seconds")
         if max_attempts < 1:
             raise ValueError("max_attempts must be at least 1")
+        if requests_per_minute is not None and not (
+            requests_per_minute > 0 and math.isfinite(requests_per_minute)
+        ):
+            raise ValueError("requests_per_minute must be a positive number")
         extra_body = dict(extra_body or {})
         if clash := _OWN_FIELDS & extra_body.keys():
             raise ValueError(f"extra_body can't set {', '.join(sorted(clash))}")
@@ -69,6 +78,8 @@ class SystemOneBackend:
         self.timeout = timeout
         self.max_attempts = max_attempts
         self._extra_body = extra_body
+        self._interval = 60 / requests_per_minute if requests_per_minute else 0.0
+        self._next_start = -math.inf
         all_headers = httpx.Headers(headers)
         all_headers["Content-Type"] = "application/json"
         if api_key_env is not None:
@@ -111,6 +122,7 @@ class SystemOneBackend:
         body = json.dumps(self._request(state, question), allow_nan=False).encode()
         for attempt in range(1, self.max_attempts + 1):
             retry_after = None
+            await self._wait_for_turn()
             # Messages leave out the server's own text, which could quote the records.
             try:
                 async with asyncio.timeout(self.timeout):
@@ -135,6 +147,16 @@ class SystemOneBackend:
 
     async def aclose(self) -> None:
         await self._client.aclose()
+
+    async def _wait_for_turn(self) -> None:
+        if not self._interval:
+            return
+        now = _now()
+        start = max(now, self._next_start)
+        # Taken before waiting, so that concurrent calls get different turns.
+        self._next_start = start + self._interval
+        if start > now:
+            await _sleep(start - now)
 
     def _request(self, state: str, question: Question) -> dict[str, Any]:
         return {

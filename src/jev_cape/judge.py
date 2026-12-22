@@ -1,12 +1,14 @@
 """Judge pairs: serialise, ask a backend, and compare the answer with thresholds."""
 
-from collections.abc import Mapping
+from collections.abc import AsyncGenerator, AsyncIterable, Iterable, Mapping
 from dataclasses import dataclass
 from enum import StrEnum
 from types import TracebackType
 from typing import Any, Self
 
 from jev_cape.backends import DEFAULT_QUESTION, Backend, Question
+from jev_cape.concurrency import ordered_map
+from jev_cape.errors import FatalBackendError, JevCapeError
 from jev_cape.pairs import Pair
 from jev_cape.serialisers import Serialiser, record_lines
 from jev_cape.system_one import SystemOneBackend
@@ -63,6 +65,15 @@ class Result:
     cost: float | None = None
 
 
+@dataclass(frozen=True)
+class Judged:
+    """One pair from a batch. Exactly one of `result` and `error` is set."""
+
+    pair: Pair
+    result: Result | None = None
+    error: JevCapeError | None = None
+
+
 class Judge:
     """Judges whether pairs of records are the same entity.
 
@@ -96,7 +107,35 @@ class Judge:
 
     async def judge(self, left: Mapping[str, Any], right: Mapping[str, Any]) -> Result:
         """Judge one pair. Raises `JevCapeError` if the pair or its answer is bad."""
-        pair = Pair(left, right)
+        return await self._judge(Pair(left, right))
+
+    def judge_many(
+        self, pairs: Iterable[Pair] | AsyncIterable[Pair], *, concurrency: int = 8
+    ) -> AsyncGenerator[Judged, None]:
+        """Judge many pairs, up to `concurrency` at once, and yield them in order.
+
+        Pairs are read a few at a time, so they can come from a large file or query. A
+        plain iterable is read on the event loop, so a slow one holds up requests.
+
+        A pair that fails is yielded with its error. A `FatalBackendError`, such as a
+        bad key, is raised instead, after the results for earlier pairs.
+        """
+        if concurrency < 1:
+            raise ValueError("concurrency must be at least 1")
+        return ordered_map(self._judge_one, pairs, concurrency)
+
+    async def _judge_one(self, pair: Pair) -> Judged:
+        if not isinstance(pair, Pair):
+            raise TypeError(f"expected a Pair, not {type(pair).__name__}")
+        try:
+            return Judged(pair, result=await self._judge(pair))
+        except FatalBackendError:
+            raise
+        except JevCapeError as error:
+            return Judged(pair, error=error)
+
+    async def _judge(self, pair: Pair) -> Result:
+        pair.validate()
         state = self.serialiser(pair.left, pair.right)
         answer = await self.backend.ask(state, self.question)
         if answer.probability is None:

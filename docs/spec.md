@@ -1,6 +1,6 @@
 # jev-cape specification
 
-Status: approved. Milestones 1 to 5 are done, except that the live test (section 13) has not been run.
+Status: approved. Milestones 1 to 6 are done, except that the live test (section 13) has not been run.
 
 jev-cape is a Python library and command-line tool that uses decision models to judge whether two records describe the same real-world entity. For each pair it returns **accept**, **reject** or **defer**.
 
@@ -42,6 +42,8 @@ Each JSONL line is an object with `left` and `right`, both non-empty objects:
 - Only `left` and `right` reach the serialiser. Other keys are never sent to a backend, and the CLI copies them to the output.
 - Everything inside `left` and `right` is sent, including any IDs. Remove fields that shouldn't leave your machine or that give away the answer.
 - `NaN` and infinite numbers are invalid.
+- In Python, `Pair(left, right, id=...)` can carry an ID of your own, such as a database key. It comes back with the result and is never sent.
+- A pair is checked when it is read from JSONL or judged, not when it is created, so one bad pair can't stop the code that supplies a batch.
 - Blank lines are skipped. Any other invalid line is an error that gives its line number, starting at 1.
 
 ## 4. Serialisers
@@ -164,6 +166,7 @@ One HTTP backend covers every server that speaks the System One format.
 | `extra_body` | none | Extra top-level fields, such as OpenRouter's `provider` routing; can't replace `model`, `state` or `questions` |
 | `timeout` | 60 s | Per attempt |
 | `max_attempts` | 3 | Includes the first attempt |
+| `requests_per_minute` | none | Spaces requests evenly, counting retries; set 20 for OpenRouter's free models |
 | `transport` | none | Replaces the `httpx` network layer, for tests |
 
 Presets fill in the first three settings, and any of them can be overridden:
@@ -206,7 +209,7 @@ async with Judge(
 
 - `Judge()` with no arguments uses the default backend, serialiser, question and thresholds. Leaving the `async with` block closes the backend.
 - `judge` returns a `Result` or raises a `JevCapeError`.
-- `judge_many` accepts a normal or async iterable. It yields each pair with its `Result` or error, in input order. It reads ahead only within a fixed window, so large files don't have to fit in memory.
+- `judge_many` accepts a normal or async iterable of `Pair`. It yields a `Judged` for each, in input order, holding the `pair` and either its `result` or its `error`. It holds at most four times `concurrency` pairs, so large files and queries don't have to fit in memory. To stop early, wrap it in `contextlib.aclosing`, which cancels the requests still running.
 - `Result` holds `decision`, `probability`, `reason`, `thresholds`, `model`, `input_tokens`, `output_tokens` and `cost`. `reason` is `threshold` or `refusal`.
 
 ## 9. Failures
@@ -224,7 +227,7 @@ A failure is never turned into accept or reject.
 
 - Retries wait with exponential backoff and jitter, or for the server's `Retry-After` time, up to 60 seconds.
 - A retry after a timeout may be billed twice, because the first request may have completed.
-- In a batch, an ordinary error affects only its own pair. A fatal error, such as a bad key or no credit, would fail every pair, so it stops the batch.
+- In a batch, an ordinary error affects only its own pair. A fatal error, such as a bad key or no credit, would fail every pair, so it stops the batch: no new requests start, results for earlier pairs are still yielded, and then the error is raised. An error from the source of pairs, or a bug in a custom serialiser or backend, does the same.
 - Error messages never contain the API key or record contents. They leave out the server's own message, which could quote the records.
 
 ## 10. Command line
@@ -293,7 +296,7 @@ Each milestone ends with `uv run pytest`, `uv run ruff check` and `uv run ruff f
 5. **HTTP backend.** `SystemOneBackend` and both presets.
    *Tests, with mocked HTTP:* the exact section 5 request, every row of the failure table, `Retry-After`, no-key servers, and secrets kept out of errors. One live OpenRouter test runs only when asked for, since it needs a key and costs money.
 6. **Batches.** `judge_many`.
-   *Tests:* order, the concurrency limit, bounded read-ahead, one failure among successes, fatal errors and cancellation.
+   *Tests:* order, IDs, the concurrency limit, bounded read-ahead, requests per minute, one failure among successes, fatal errors and cancellation.
 7. **CLI and configuration.** The `judge` command, TOML file and custom backend loading.
    *Tests:* output format, exit codes, setting precedence, unknown settings and a custom class.
 

@@ -4,7 +4,7 @@ Jev **Ca**ndidate **P**air **E**valuation
 
 A Python library that uses decision models to judge whether two records describe the same entity. For each pair it returns accept, reject or defer.
 
-It is in early development. It can judge single pairs from Python, but batches and the command line are still to come. The connection to OpenRouter has only been tested against mocked servers so far. See [the specification](docs/spec.md) for the design and milestones.
+It is in early development. It can judge pairs from Python, but the command line is still to come. The connection to OpenRouter has only been tested against mocked servers so far. See [the specification](docs/spec.md) for the design and milestones.
 
 ## Use
 
@@ -26,6 +26,25 @@ asyncio.run(main())
 ```
 
 This sends both records to OpenRouter and its model provider. The default model is `perplexity/pplx-decider-v1.3:free`, which is free but has a daily request limit. To choose another, use `Judge(SystemOneBackend.openrouter(model="..."))`.
+
+To judge many pairs, pass any iterable of `Pair`, such as rows from a database query. Pairs are read a few at a time, and results come back in the same order. Inside an async function:
+
+```python
+from jev_cape import Judge, Pair, SystemOneBackend
+
+pairs = [Pair({"name": "Acme Ltd"}, {"name": "ACME Limited"}, id=1)]
+
+# OpenRouter allows 20 requests a minute to free models.
+backend = SystemOneBackend.openrouter(requests_per_minute=20)
+async with Judge(backend) as judge:
+    async for item in judge.judge_many(pairs, concurrency=8):
+        if item.error:
+            print(item.pair.id, item.error)
+        else:
+            print(item.pair.id, item.result.decision)
+```
+
+The ID is yours to choose and is never sent. A pair that fails doesn't stop the others, but a problem that affects them all, such as a bad API key, raises an error.
 
 To use a server of your own instead, pass a backend:
 

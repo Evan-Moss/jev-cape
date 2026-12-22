@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project
 
-jev-cape is a Python library that uses decision models to judge whether two records are the same entity. `docs/spec.md` holds the design and the milestones; follow it, and update it when a decision changes. Milestones 1 to 5 are done, except that the live test has not been run.
+jev-cape is a Python library that uses decision models to judge whether two records are the same entity. `docs/spec.md` holds the design and the milestones; follow it, and update it when a decision changes. Milestones 1 to 6 are done, except that the live test has not been run.
 
 - Code is in `src/jev_cape/` and tests are in `tests/`.
 - The core must not import nomenklatura.

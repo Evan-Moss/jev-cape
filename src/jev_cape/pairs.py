@@ -11,12 +11,21 @@ from jev_cape.errors import InputError
 
 @dataclass(frozen=True)
 class Pair:
-    """Two records to compare. Raises `InputError` if either isn't usable."""
+    """Two records to compare.
+
+    `id` is for your own use, such as a database key. It is never sent to a model.
+    """
 
     left: Mapping[str, Any]
     right: Mapping[str, Any]
+    id: Any = None
 
-    def __post_init__(self) -> None:
+    def validate(self) -> None:
+        """Raise `InputError` if either record isn't usable.
+
+        This happens when a pair is judged, not when it is created, so that one bad
+        pair can't stop the code that supplies a batch.
+        """
         _check_record("left", self.left)
         _check_record("right", self.right)
 
@@ -52,6 +61,7 @@ def read_pairs(lines: Iterable[str | bytes]) -> Iterator[PairLine]:
                 if side not in data:
                     raise InputError(f"'{side}' is missing")
             pair = Pair(data["left"], data["right"])
+            pair.validate()
         except InputError as error:
             yield PairLine(number, data, error=InputError(error.message, line=number))
         else:
