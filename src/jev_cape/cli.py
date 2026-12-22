@@ -26,6 +26,7 @@ from jev_cape.evaluation import Results, evaluate, read_results, suggest
 from jev_cape.judge import Decision, Judge, Judged, Result, Thresholds
 from jev_cape.pairs import Pair, PairLine, read_pairs
 from jev_cape.report import as_json, as_text
+from jev_cape.resume import RESULT_KEY, Done, output_data, prepare, put_in_order
 from jev_cape.system_one import DEFAULT_API_KEY_ENV, DEFAULT_MODEL, DEFAULT_URL
 
 OK = 0
@@ -33,8 +34,6 @@ SOME_FAILED = 1
 BAD_USAGE = 2
 STOPPED = 3
 INTERRUPTED = 130
-
-RESULT_KEY = "jev_cape"
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -45,17 +44,33 @@ def main(argv: Sequence[str] | None = None) -> int:
 def _judge(args: argparse.Namespace) -> int:
     flags = Flags(**{f.name: getattr(args, f.name) for f in fields(Flags)})
     summary = Summary()
+    done = None
     try:
+        if args.resume and args.output == "-":
+            raise ConfigError("--resume needs --output, the file to add to")
         file = load_file(args.config) if args.config else File()
         # Settings are checked before the output file is opened, which empties it.
         judge, concurrency = build(flags, file)
-        with (
-            _open_input(args.input) as source,
-            _open_output(args.output, source) as output,
-        ):
-            asyncio.run(
-                _run(judge, source, output, concurrency, args.include_records, summary)
-            )
+        with _open_input(args.input) as source:
+            _check_not_input(args.output, source)
+            if args.resume and os.path.exists(args.output):
+                done = _prepare(args, source, judge.thresholds)
+                _say(f"resuming: {len(done.lines)} pairs already judged")
+            with _open_output(args.output, append=done is not None) as output:
+                run = _run(
+                    judge,
+                    source,
+                    output,
+                    concurrency,
+                    args.include_records,
+                    summary,
+                    done or Done(),
+                )
+                try:
+                    asyncio.run(run)
+                finally:
+                    if done is not None:
+                        put_in_order(args.output)
     except ConfigError as error:
         _say(f"error: {error}")
         return BAD_USAGE
@@ -72,6 +87,15 @@ def _judge(args: argparse.Namespace) -> int:
         status = SOME_FAILED if summary.errors else OK
     _say(str(summary))
     return status
+
+
+def _prepare(
+    args: argparse.Namespace, source: BinaryIO, thresholds: Thresholds
+) -> Done:
+    try:
+        return prepare(args.output, source, thresholds, args.include_records)
+    except OSError as error:
+        raise ConfigError(f"can't resume {args.output}: {error.strerror}") from None
 
 
 def _evaluate(args: argparse.Namespace) -> int:
@@ -154,19 +178,30 @@ async def _run(
     concurrency: int,
     include_records: bool,
     summary: Summary,
+    done: Done,
 ) -> None:
+    earlier = done.models
     async with judge:
-        batch = judge.judge_many(_pairs(source), concurrency=concurrency)
+        batch = judge.judge_many(_pairs(source, done.lines), concurrency=concurrency)
         async with aclosing(batch):
             async for judged in batch:
                 output.write(_output_line(judged, include_records))
                 # Results cost money, so don't leave them in memory.
                 output.flush()
                 summary.add(judged.result)
+                model = judged.result and judged.result.model
+                if earlier and model and model not in earlier:
+                    _say(
+                        f"warning: {model} is answering, but earlier results are from "
+                        f"{', '.join(sorted(earlier))}. 'evaluate' won't accept a mix"
+                    )
+                    earlier = frozenset()  # Say it once.
 
 
-def _pairs(source: Iterable[bytes]) -> Iterator[Pair]:
+def _pairs(source: Iterable[bytes], done: frozenset[int]) -> Iterator[Pair]:
     for line in read_pairs(source):
+        if line.number in done:
+            continue
         # A line without a valid pair becomes an invalid one, which fails unsent. That
         # keeps its place in the output.
         pair = line.pair
@@ -193,10 +228,7 @@ def _output_line(judged: Judged, include_records: bool) -> bytes:
         error: JevCapeError | None = line.error or judged.error
         message = line.error.message if line.error else str(error)
         details["error"] = {"type": type(error).__name__, "message": message}
-    data = dict(line.data or {})
-    if not include_records:
-        data.pop("left", None)
-        data.pop("right", None)
+    data = output_data(line.data, include_records)
     data[RESULT_KEY] = details
     try:
         return json.dumps(data, ensure_ascii=False).encode() + b"\n"
@@ -214,15 +246,18 @@ def _open_input(path: str) -> BinaryIO:
         raise ConfigError(f"can't read {path}: {error.strerror}") from None
 
 
-def _open_output(path: str, source: BinaryIO) -> BinaryIO:
+def _check_not_input(path: str, source: BinaryIO) -> None:
+    if path == "-" or not os.path.exists(path):
+        return
+    if os.path.samestat(os.stat(path), os.fstat(source.fileno())):
+        raise ConfigError("the output file can't also be the input file")
+
+
+def _open_output(path: str, *, append: bool) -> BinaryIO:
     if path == "-":
         return _keep_open(sys.stdout.fileno(), "wb")
     try:
-        if os.path.exists(path) and os.path.samestat(
-            os.stat(path), os.fstat(source.fileno())
-        ):
-            raise ConfigError("the output file can't also be the input file")
-        return open(path, "wb")
+        return open(path, "ab" if append else "wb")
     except OSError as error:
         raise ConfigError(f"can't write {path}: {error.strerror}") from None
 
@@ -267,6 +302,14 @@ def _add_judge(commands: "argparse._SubParsersAction[Any]") -> None:
     add = judge.add_argument
     add("input", help="JSONL file of pairs, or - for standard input")
     add("--output", default="-", metavar="FILE", help="write here (default: stdout)")
+    add(
+        "--resume",
+        action="store_true",
+        help=(
+            "keep the results already in the --output file, and judge only the pairs "
+            "that are missing or failed"
+        ),
+    )
     add(
         "--include-records",
         action="store_true",

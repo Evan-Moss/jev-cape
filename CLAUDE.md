@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project
 
-jev-cape is a Python library that uses decision models to judge whether two records are the same entity. `docs/spec.md` holds the design and the milestones; follow it, and update it when a decision changes. Milestones 1 to 8 are done.
+jev-cape is a Python library that uses decision models to judge whether two records are the same entity. `docs/spec.md` holds the design and the milestones; follow it, and update it when a decision changes. Milestones 1 to 9 are done.
 
 - Code is in `src/jev_cape/` and tests are in `tests/`.
 - The core must not import nomenklatura.
@@ -18,7 +18,7 @@ jev-cape is a Python library that uses decision models to judge whether two reco
 ## Next steps
 
 1. Convert the user's existing labelled pairs to JSONL with a `judgement` key, then run `jev-cape judge` and `jev-cape evaluate` on them. Still to ask the user: how many pairs there are, their format, and whether they include known non-matches. False merges matter much more to the user than missed matches; the working limit is 1 in 100 accepted pairs.
-2. The "Later" list in `docs/spec.md`: resuming an interrupted run, then the nomenklatura adapter.
+2. The "Later" list in `docs/spec.md`: the nomenklatura adapter.
 
 ## Commands
 

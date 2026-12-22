@@ -1,6 +1,6 @@
 # jev-cape specification
 
-Status: approved. Milestones 1 to 8 are done.
+Status: approved. Milestones 1 to 9 are done.
 
 jev-cape is a Python library and command-line tool that uses decision models to judge whether two records describe the same real-world entity. For each pair it returns **accept**, **reject** or **defer**.
 
@@ -19,7 +19,7 @@ Not in version 1:
 - Calling a stronger model for deferred pairs. The caller decides what happens to them.
 - Finding candidate pairs (blocking), clustering or merging records.
 - In-context examples and generated matching rules.
-- Resuming an interrupted batch.
+- Resuming an interrupted batch from Python. The CLI can do it (section 15).
 
 The core never imports nomenklatura.
 
@@ -234,9 +234,9 @@ jev-cape judge pairs.jsonl --model typesafe/jev-1.13 --accept-at 0.9
 jev-cape judge pairs.jsonl --config jev-cape.toml --backend local
 ```
 
-`-` reads standard input. Options: `--output`, `--include-records`, `--config`, `--backend`, `--url`, `--model`, `--api-key-env`, `--requests-per-minute`, `--serialiser`, `--accept-at`, `--reject-at` and `--concurrency`.
+`-` reads standard input. Options: `--output`, `--resume`, `--include-records`, `--config`, `--backend`, `--url`, `--model`, `--api-key-env`, `--requests-per-minute`, `--serialiser`, `--accept-at`, `--reject-at` and `--concurrency`.
 
-An existing `--output` file is replaced, but not if the settings are wrong or it is also the input file.
+An existing `--output` file is replaced, unless `--resume` is given (section 15), but not if the settings are wrong or it is also the input file.
 
 Each non-blank input line gives one output line, in order: the input object without `left` and `right`, plus a `jev_cape` key, which replaces any existing key of that name. So an ID or label is kept, but the records, which may be large or personal, aren't copied. `--include-records` keeps them, for example to review deferred pairs. A pair without an ID can be found by its `line` number, as long as the input file hasn't changed.
 
@@ -307,10 +307,12 @@ Each milestone ends with `uv run pytest`, `uv run ruff check` and `uv run ruff f
 8. **Evaluation.** The `evaluate` command, described in section 14.
    *Tests:* counts and rates against examples worked out by hand, exact upper limits against published values, both thresholds' boundaries, ties, too few labels, refusals and failed lines, the split, and no network use.
 
+9. **Resuming.** `judge --resume`, described in section 15.
+   *Tests:* the same file as an uninterrupted run, retried failures, a last line cut short, every check in section 15 leaving the file unchanged, order after a second interruption, and a changed model.
+
 Later, each with its own spec:
 
 - **nomenklatura adapter**, as an optional extra. It maps accept, reject and defer to `POSITIVE`, `NEGATIVE` and `UNSURE`, and flattens the nested `properties` of its entities. nomenklatura's `ScoringAlgorithm.compare` is synchronous, so the adapter has to bridge that to this async API.
-- **Resuming** an interrupted run, by skipping pairs already in the results file.
 
 ## 13. Confirmed with a real call
 
@@ -392,3 +394,34 @@ The report ends with these two notes:
 Exit codes are 0 for a finished report, whatever it says, and 2 for bad input or settings, including no labelled pairs.
 
 In Python, `jev_cape.evaluation` offers the same calculations: `evaluate(labelled, thresholds)` and `suggest(labelled, thresholds, max_error)`.
+
+## 15. Resuming
+
+`--resume` continues a run that was interrupted, or that left failed lines:
+
+```bash
+jev-cape judge pairs.jsonl --output results.jsonl --resume
+```
+
+If the output file doesn't exist, this is a normal run, so the same command can be repeated until every pair is judged.
+
+- **Kept:** every line with a decision, including refusals. Those pairs are not sent again.
+- **Judged again:** pairs with no line, and pairs whose line is an error. This matters for daily limits: OpenRouter answers 429 once the limit is reached, which gives failed lines and doesn't stop the run.
+- **Cut short:** if the last line is incomplete, because the run was killed while writing it, that pair is judged again.
+
+The finished file is the same as one from an uninterrupted run: one line for each input line, in input order. New results are added at the end as they arrive, and the file is sorted when the run ends. If the process is killed outright, retried lines can be out of order until the next `--resume`, but no result is lost.
+
+### Checks
+
+Results are matched to pairs by `line`, so before sending anything it checks that the file belongs to this run. If a check fails, it exits with 2 and leaves the file unchanged:
+
+- Every line is a result from `judge`, and no input line has two results.
+- Each result's input line still exists, holds a valid pair and has the same other keys, such as `id`. New pairs may be added at the end of the input.
+- `--include-records` is the same as before.
+- The thresholds are the same as before.
+
+It can't notice everything. Without `--include-records` the output holds no records, so a changed record under the same ID is missed. A changed question or serialiser is missed too, since results don't record them.
+
+The model is known only from the server's answers, so it can't be checked first. If a new answer names a model that isn't in the earlier results, a warning is given once and the run continues. `evaluate` doesn't accept results from more than one model.
+
+`--resume` needs `--output`, and an input file rather than a pipe, because the input is read twice. The summary and exit code cover only the new lines.

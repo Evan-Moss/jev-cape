@@ -33,6 +33,14 @@ jev-cape judge pairs.jsonl --requests-per-minute 20 > results.jsonl
 
 Each output line has your ID and other keys, plus a `jev_cape` key with the decision or an error. The records themselves are left out; add `--include-records` to keep them. OpenRouter allows 20 requests a minute to free models such as the default. From a copy of this repository, use `uv run jev-cape`.
 
+If a run is interrupted, or some pairs fail because you reached a daily limit, use `--resume` to judge only what is left. It works for the first run too, so you can repeat the same command until everything is done:
+
+```bash
+jev-cape judge pairs.jsonl --output results.jsonl --resume
+```
+
+Without `--resume`, an existing output file is replaced.
+
 Run `jev-cape judge --help` for all options. Settings can also go in a TOML file, described in [the specification](docs/spec.md#configuration-file).
 
 ## Check it on your own data
