@@ -1,6 +1,6 @@
 # jev-cape specification
 
-Status: approved. Milestones 1 to 7 are done.
+Status: approved. Milestones 1 to 7 are done. Milestone 8 (section 14) is a draft for review.
 
 jev-cape is a Python library and command-line tool that uses decision models to judge whether two records describe the same real-world entity. For each pair it returns **accept**, **reject** or **defer**.
 
@@ -18,7 +18,7 @@ Not in version 1:
 
 - Calling a stronger model for deferred pairs. The caller decides what happens to them.
 - Finding candidate pairs (blocking), clustering or merging records.
-- Threshold tuning, in-context examples and generated matching rules.
+- In-context examples and generated matching rules.
 - Resuming an interrupted batch.
 
 The core never imports nomenklatura.
@@ -304,11 +304,90 @@ Each milestone ends with `uv run pytest`, `uv run ruff check` and `uv run ruff f
 7. **CLI and configuration.** The `judge` command, TOML file and custom backend loading.
    *Tests:* output format, exit codes, setting precedence, unknown settings and a custom class.
 
+8. **Evaluation.** The `evaluate` command, described in section 14.
+   *Tests:* counts and rates against examples worked out by hand, exact upper limits against published values, both thresholds' boundaries, ties, too few labels, refusals and failed lines, the split, and no network use.
+
 Later, each with its own spec:
 
 - **nomenklatura adapter**, as an optional extra. It maps accept, reject and defer to `POSITIVE`, `NEGATIVE` and `UNSURE`, and flattens the nested `properties` of its entities. nomenklatura's `ScoringAlgorithm.compare` is synchronous, so the adapter has to bridge that to this async API.
-- **Threshold tuning** on labelled pairs.
+- **Resuming** an interrupted run, by skipping pairs already in the results file.
 
 ## 13. Confirmed with a real call
 
 OpenRouter documents `/api/v1/systemone` mainly with Jev, so it wasn't clear that it serves other models. On 2026-12-22 a real run with the defaults was answered by `perplexity/pplx-decider-v1.3-20261112`, so the default URL and model work together.
+
+## 14. Evaluation
+
+`jev-cape evaluate` compares results with known answers, to show whether the thresholds suit your data. False merges (accepting two different entities) are treated as much worse than missed matches (rejecting the same entity).
+
+```bash
+jev-cape judge labelled.jsonl > results.jsonl
+jev-cape evaluate results.jsonl
+jev-cape evaluate results.jsonl --accept-at 0.98
+jev-cape evaluate results.jsonl --max-error 0.01
+```
+
+It makes no requests and needs no key, so other thresholds can be tried for free.
+
+### Input
+
+The input is the output of `judge`. Each line's `judgement` key holds the known answer, `positive` for a match or `negative` for a non-match, which are nomenklatura's words. `judge` copies this key and never sends it.
+
+- Lines with no `judgement`, or with nomenklatura's `unsure` or `no_judgement`, are skipped and counted. Any other value is an error.
+- Failed lines are skipped and counted.
+- Refusals always count as deferred.
+- A line that isn't from `judge` is an error that gives its line number.
+- Results from more than one model are an error, because thresholds only hold for the model they were measured with.
+
+### Report
+
+Decisions are worked out again from each probability, using the thresholds in the results unless `--accept-at` or `--reject-at` replaces them. If the results hold different thresholds, both flags are required.
+
+```text
+1000 labelled pairs (400 matches, 600 non-matches), model perplexity/pplx-decider-v1.2
+Thresholds: accept at 0.95, reject at 0.05
+
+Accepted  320   false merges    2   0.6% (at most 2.0%)
+Rejected  560   missed matches  3   0.5% (at most 1.4%)
+Deferred  120   12.0%
+
+Non-matches accepted: 2 of 600, 0.3%
+
+F1 with a single cut-off at 0.5: 95.7
+```
+
+- **Rates** are shares of the accepted or rejected pairs.
+- **"At most"** is the one-sided 95% upper limit (Clopper-Pearson). It matters most when few pairs were checked: no false merges in 100 accepted pairs still allows a true rate of 3.0%, and showing 1% takes 299 accepted pairs without one.
+- **F1** counts p ≥ 0.5 as a match, to compare with the paper. Refusals count as non-matches here.
+- **Mistakes** are listed after the report, false merges first and the most confident first, with `line`, `id` if there is one, and probability. The first 20 of each kind are shown. Records are never shown.
+
+`--json` writes the same figures and every mistake as one JSON object instead.
+
+### Suggesting a threshold
+
+`--max-error 0.01` suggests a new `accept_at`. It never changes `reject_at`, because false merges come only from accepting.
+
+1. The labelled pairs are split at random into two halves. The split is the same on every run.
+2. On the first half, it finds the lowest `accept_at`, from 0.5 up, whose false merges are at most 1% of accepted pairs. It rounds this up to four decimal places.
+3. On the second half, it reports what that threshold does, in the same form as above.
+
+The report then says one of:
+
+- **Shown:** the upper limit on the second half is within 1%.
+- **Not shown:** the rate may be within 1%, but there are too few pairs to be sure, or it is above 1%. The report says which.
+- **None found:** no threshold met the limit on the first half.
+
+To be shown, a 1% limit needs at least 299 accepted pairs in the second half, so about 600 in all, and more if there are any false merges. `--max-error` must be above 0 and below 0.5.
+
+### Limits
+
+The report ends with these two notes:
+
+- **The mix of pairs matters.** The false merge rate depends on how many pairs are true matches. If the labelled pairs hold more matches than everyday data, everyday results will be worse. The report therefore also gives the share of non-matches that were accepted, which doesn't depend on the mix.
+- **The choice of pairs matters.** Pairs picked for being easy or hard give rates that are too low or too high.
+
+### Exit codes and Python
+
+Exit codes are 0 for a finished report, whatever it says, and 2 for bad input or settings, including no labelled pairs.
+
+In Python, `jev_cape.evaluation` offers the same calculations: `evaluate(labelled, thresholds)` and `suggest(labelled, thresholds, max_error)`.
