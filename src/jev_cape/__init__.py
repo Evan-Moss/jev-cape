@@ -13,6 +13,7 @@ from jev_cape.errors import (
 from jev_cape.judge import Decision, Judge, Reason, Result, Thresholds
 from jev_cape.pairs import Pair, PairLine, read_pairs
 from jev_cape.serialisers import Serialiser, json_object, record_lines
+from jev_cape.system_one import SystemOneBackend
 
 __all__ = [
     "DEFAULT_QUESTION",
@@ -31,6 +32,7 @@ __all__ = [
     "ResponseError",
     "Result",
     "Serialiser",
+    "SystemOneBackend",
     "Thresholds",
     "json_object",
     "read_pairs",

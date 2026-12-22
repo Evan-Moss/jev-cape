@@ -9,6 +9,7 @@ from typing import Any, Self
 from jev_cape.backends import DEFAULT_QUESTION, Backend, Question
 from jev_cape.pairs import Pair
 from jev_cape.serialisers import Serialiser, record_lines
+from jev_cape.system_one import SystemOneBackend
 
 
 class Decision(StrEnum):
@@ -65,18 +66,19 @@ class Result:
 class Judge:
     """Judges whether pairs of records are the same entity.
 
-    Use it with `async with`, which closes the backend at the end.
+    Without a backend, it uses OpenRouter with the default model. Use it with
+    `async with`, which closes the backend at the end.
     """
 
     def __init__(
         self,
-        backend: Backend,
+        backend: Backend | None = None,
         *,
         serialiser: Serialiser = record_lines,
         question: Question = DEFAULT_QUESTION,
         thresholds: Thresholds | None = None,
     ) -> None:
-        self.backend = backend
+        self.backend = SystemOneBackend.openrouter() if backend is None else backend
         self.serialiser = serialiser
         self.question = question
         self.thresholds = Thresholds() if thresholds is None else thresholds

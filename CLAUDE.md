@@ -4,17 +4,18 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project
 
-jev-cape is a Python library that uses decision models to judge whether two records are the same entity. `docs/spec.md` holds the design and the milestones; follow it, and update it when a decision changes. Milestones 1 to 4 are done.
+jev-cape is a Python library that uses decision models to judge whether two records are the same entity. `docs/spec.md` holds the design and the milestones; follow it, and update it when a decision changes. Milestones 1 to 5 are done, except that the live test has not been run.
 
 - Code is in `src/jev_cape/` and tests are in `tests/`.
 - The core must not import nomenklatura.
-- Tests must run offline. The one live test planned for milestone 5 is opt-in.
+- Tests must run offline. The live test in `tests/test_live.py` is opt-in.
 
 ## Commands
 
 - Install: `uv sync`
 - All tests: `uv run pytest`
 - One test: `uv run pytest tests/test_package.py::test_version_matches_package_metadata`
+- Live test: `uv run pytest -m live`. It needs `OPENROUTER_API_KEY` and costs money, so run it only when the user asks.
 - Lint: `uv run ruff check`
 - Format: `uv run ruff format` (add `--check` to only check)
 

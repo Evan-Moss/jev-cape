@@ -6,7 +6,9 @@ readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
 requires-python = ">=3.11"
-dependencies = []
+dependencies = [
+    "httpx>=0.29.0",
+]
 
 [dependency-groups]
 dev = ["pytest", "ruff"]
@@ -17,7 +19,8 @@ build-backend = "uv_build"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "--strict-config --strict-markers"
+addopts = "--strict-config --strict-markers -m 'not live'"
+markers = ["live: calls a real model; needs an API key and costs money"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP"]

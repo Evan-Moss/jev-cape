@@ -1,6 +1,6 @@
 # jev-cape specification
 
-Status: approved. Milestones 1 to 4 are done.
+Status: approved. Milestones 1 to 5 are done, except that the live test (section 13) has not been run.
 
 jev-cape is a Python library and command-line tool that uses decision models to judge whether two records describe the same real-world entity. For each pair it returns **accept**, **reject** or **defer**.
 
@@ -164,6 +164,7 @@ One HTTP backend covers every server that speaks the System One format.
 | `extra_body` | none | Extra top-level fields, such as OpenRouter's `provider` routing; can't replace `model`, `state` or `questions` |
 | `timeout` | 60 s | Per attempt |
 | `max_attempts` | 3 | Includes the first attempt |
+| `transport` | none | Replaces the `httpx` network layer, for tests |
 
 Presets fill in the first three settings, and any of them can be overridden:
 
@@ -175,6 +176,8 @@ Presets fill in the first three settings, and any of them can be overridden:
 The default model had the highest mean F1 (88.13) and lowest cost of the paper's decision models. TypeSafe has no default because its `jev-latest` alias can change model, and so change what the thresholds mean.
 
 A local server needs a `url` and `model`, and usually no key.
+
+The key is read when the backend is created. If its variable is missing or empty, that raises `FatalBackendError`. Redirects are not followed, so records only go to the configured URL.
 
 ### Custom backends
 
@@ -214,13 +217,13 @@ A failure is never turned into accept or reject.
 | Invalid pair | `InputError` |
 | Missing answer, wrong type, or a probability that isn't a finite number from 0 to 1 | `ResponseError` |
 | Timeout, connection failure, 408, 429 or 5xx | Retried, then `BackendError` |
-| 400, 413 or 422 | `BackendError`, no retry |
+| 400, 413, 422 or any other status | `BackendError`, no retry |
 | 401, 402, 403 or 404 | `FatalBackendError`, no retry |
 
 - Retries wait with exponential backoff and jitter, or for the server's `Retry-After` time, up to 60 seconds.
 - A retry after a timeout may be billed twice, because the first request may have completed.
 - In a batch, an ordinary error affects only its own pair. A fatal error, such as a bad key or no credit, would fail every pair, so it stops the batch.
-- Error messages never contain the API key or record contents.
+- Error messages never contain the API key or record contents. They leave out the server's own message, which could quote the records.
 
 ## 10. Command line
 
@@ -297,6 +300,6 @@ Later, each with its own spec:
 - **nomenklatura adapter**, as an optional extra. It maps accept, reject and defer to `POSITIVE`, `NEGATIVE` and `UNSURE`, and flattens the nested `properties` of its entities. nomenklatura's `ScoringAlgorithm.compare` is synchronous, so the adapter has to bridge that to this async API.
 - **Threshold tuning** on labelled pairs.
 
-## 13. To confirm in milestone 5
+## 13. To confirm with the live test
 
 OpenRouter documents `/api/v1/systemone` mainly with Jev. Its reference doesn't say whether every decision model, including the default, is served there. The live test must confirm this. If the default model isn't served, the preset's URL changes to `/api/v1/decisions`, which uses the same `state` and `questions` format.
