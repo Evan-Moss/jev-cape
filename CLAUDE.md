@@ -10,6 +10,16 @@ jev-cape is a Python library that uses decision models to judge whether two reco
 - The core must not import nomenklatura.
 - Tests must run offline. The live test in `tests/test_live.py` is opt-in.
 
+## Working agreement
+
+- Commit every finished milestone with a good commit message. It needs extensive tests, and all tests must pass.
+- Push only when the user asks.
+
+## Next steps
+
+1. Convert the user's existing labelled pairs to JSONL with a `judgement` key, then run `jev-cape judge` and `jev-cape evaluate` on them. Still to ask the user: how many pairs there are, their format, and whether they include known non-matches. False merges matter much more to the user than missed matches; the working limit is 1 in 100 accepted pairs.
+2. The "Later" list in `docs/spec.md`: resuming an interrupted run, then the nomenklatura adapter.
+
 ## Commands
 
 - Install: `uv sync`
